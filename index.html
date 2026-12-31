@@ -9,6 +9,7 @@
   <!-- All PDF libraries are vendored locally so everything works offline with 0 uploads -->
   <script src="vendor/pdf-lib.min.js" defer></script>
   <script src="vendor/pdf.min.js" defer></script>
+  <script src="js/extra-tools.js" defer></script>
   <script src="js/app.js" defer></script>
 </head>
 <body data-sky="day">
@@ -36,6 +37,10 @@
     </a>
     <div class="hud-right">
       <span class="mode-tag">SURVIVAL | LOCAL</span>
+      <button type="button" id="more-btn" class="mc-btn more-btn" title="Open 56 extra tools in the Creative Inventory">
+        <img src="assets/mc/blocks/enchanting_table_top.png" alt="" class="btn-item-icon">
+        <span class="more-btn-label">More Features</span>
+      </button>
       <button type="button" id="sky-btn" class="mc-btn mc-icon-btn" title="Change time of day (day / sunset / night)" aria-label="Change time of day"></button>
       <button type="button" id="sfx-btn" class="mc-btn mc-icon-btn" title="Toggle Minecraft sounds" aria-label="Toggle Minecraft sounds"></button>
     </div>
@@ -56,7 +61,7 @@
       <p class="subtitle">Punch trees, craft PDFs. Zero uploads, everything runs in your browser.</p>
       <div class="local-note">
         <span class="note-dot"></span>
-        <span>All 6 tools are enchanted &amp; live. Files never leave your device — even offline!</span>
+        <span>62 tools enchanted &amp; live — 6 main + 56 in More Features. Zero uploads, even offline!</span>
       </div>
     </section>
 
@@ -69,12 +74,24 @@
 
       <div class="bar">
         <div class="search-wrap">
-          <input id="search" type="text" placeholder="Search recipes..." autocomplete="off" aria-label="Search tools">
+          <input id="search" type="text" placeholder="Search main recipes (or open More Features for all 62)..." autocomplete="off" aria-label="Search tools">
         </div>
         <div id="pills" class="pills" role="group" aria-label="Categories"></div>
       </div>
 
       <div id="grid" class="grid"></div>
+
+      <button type="button" id="more-banner-btn" class="more-banner">
+        <span class="more-banner-slot">
+          <img src="assets/mc/blocks/enchanting_table_top.png" alt="">
+          <span class="more-banner-glint"></span>
+        </span>
+        <span class="more-banner-text">
+          <strong>More Features — Unlock 56 Extra Tools</strong>
+          <small>Creative Chest: N-up, booklet, PDF to PNG, redact, extract text, stamps, compress images, calendars &amp; more</small>
+        </span>
+        <span class="more-banner-arrow" aria-hidden="true">▶</span>
+      </button>
 
       <div class="footer-bar">
         <img src="assets/mc/items/emerald.png" alt="" class="mini-item">
@@ -87,7 +104,10 @@
   <div id="modal" class="modal" hidden>
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-head">
-        <h2 id="modal-title">Tool</h2>
+        <div class="modal-head-left">
+          <button type="button" id="back-chest-btn" class="mc-btn back-btn" hidden title="Back to More Features">&larr; Features</button>
+          <h2 id="modal-title">Tool</h2>
+        </div>
         <button type="button" id="modal-close" class="mc-close" aria-label="Close window"></button>
       </div>
       <p id="modal-desc"></p>
@@ -95,17 +115,54 @@
       <label id="dropzone" class="dropzone">
         <input type="file" id="file-input" hidden>
         <img id="dz-icon" class="dz-icon" src="assets/mc/items/paper.png" alt="">
-        <span class="dz-main">Drop files here or click to browse</span>
+        <span id="dz-main" class="dz-main">Drop files here or click to browse</span>
         <span id="dz-sub" class="dz-sub"></span>
       </label>
 
       <ul id="file-list"></ul>
       <div id="options" class="options"></div>
+      <pre id="report-box" class="report-box" hidden></pre>
 
-      <div class="modal-actions">
-        <button type="button" id="run-btn" class="mc-btn mc-btn-big" disabled>Run tool</button>
+      <div class="modal-footer">
+        <p id="status" aria-live="polite"></p>
+        <div class="modal-actions">
+          <button type="button" id="run-btn" class="mc-btn mc-btn-big" disabled>Run tool</button>
+          <button type="button" id="clear-files-btn" class="mc-btn clear-files-btn" hidden>Clear</button>
+        </div>
       </div>
-      <p id="status" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <!-- ================= MORE FEATURES: CREATIVE INVENTORY CHEST ================= -->
+  <div id="chest-modal" class="modal chest-modal" hidden>
+    <div class="chest-box" role="dialog" aria-modal="true" aria-labelledby="chest-title">
+      <div class="chest-head">
+        <div class="chest-title-wrap">
+          <img src="assets/mc/blocks/enchanting_table_top.png" alt="" class="chest-title-icon">
+          <div>
+            <h2 id="chest-title">More Features — Creative Inventory</h2>
+            <p class="chest-sub">56 extra enchanted tools &middot; 100% client-side &middot; click any slot to open</p>
+          </div>
+        </div>
+        <button type="button" id="chest-close" class="mc-close" aria-label="Close More Features"></button>
+      </div>
+
+      <div class="chest-toolbar">
+        <div class="search-wrap">
+          <input id="chest-search" type="text" placeholder="Search all 56 bonus tools (e.g. redact, png, calendar, n-up)..." autocomplete="off" aria-label="Search bonus tools">
+        </div>
+        <div id="chest-tabs" class="chest-tabs" role="group" aria-label="Bonus tool categories"></div>
+      </div>
+
+      <div class="chest-scroll">
+        <div id="chest-grid" class="grid chest-grid"></div>
+      </div>
+
+      <div class="chest-foot">
+        <img src="assets/mc/items/emerald.png" alt="" class="mini-item">
+        <span id="chest-count">56 bonus tools ready</span>
+        <span class="chest-foot-hint">Esc to close &middot; / to search &middot; files never leave your device</span>
+      </div>
     </div>
   </div>
 

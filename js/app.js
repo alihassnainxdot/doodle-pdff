@@ -108,6 +108,9 @@ const state = {
   imgPageSize: "a4",   // "a4" | "letter" | "fit"
   imgMargin: 24,       // 0 | 24 | 48 (PDF points)
   compressLevel: "medium", // "light" | "medium" | "max"
+  opts: {},                // per-tool option values for the 56 bonus tools
+  filesByTool: {},         // remembers dropped files per tool when closing/switching modals
+  fromChest: false,        // whether current modal was opened from More Features chest
   sign: {
     text: "",
     color: "#1d4ed8",  // blue ballpoint ink default
@@ -121,7 +124,9 @@ const state = {
 
 // Which tools let you drop multiple files at once
 function toolAllowsMulti(t) {
-  return Boolean(t) && (t.min > 1 || ["img2pdf", "split", "rotate", "compress"].includes(t.id));
+  if (!t) return false;
+  if (typeof t.multi === "boolean") return t.multi;
+  return t.min > 1 || ["img2pdf", "split", "rotate", "compress", "sign"].includes(t.id);
 }
 
 // Shorthand element lookup
@@ -141,6 +146,10 @@ const hotbarLabel = $("hotbar-label");
 const tooltipEl = $("mc-tooltip");
 const chatEl = $("chat");
 const toastsEl = $("toasts");
+const chestModal = $("chest-modal");
+const reportBox = $("report-box");
+const clearFilesBtn = $("clear-files-btn");
+const backChestBtn = $("back-chest-btn");
 
 /* =========================================================================
    2. SOUND ENGINE — plays real Minecraft .ogg sound files from assets/mc/sounds
@@ -409,8 +418,11 @@ function showToast(text, header = "Advancement Made!", isChallenge = false, icon
   setTimeout(() => t.remove(), 4500);
 }
 
+let chatTimer = null;
 function slimeSay(text) {
-  while (chatEl.children.length >= 3) chatEl.removeChild(chatEl.firstChild);
+  // Keep just one compact slime line at a time so chat bubbles never pile over cards
+  chatEl.innerHTML = "";
+  clearTimeout(chatTimer);
   const d = document.createElement("div");
   d.className = "chat-msg";
   const u = document.createElement("span");
@@ -418,7 +430,7 @@ function slimeSay(text) {
   u.textContent = "<DoodleSlime> ";
   d.append(u, document.createTextNode(text));
   chatEl.appendChild(d);
-  setTimeout(() => d.remove(), 8100);
+  chatTimer = setTimeout(() => { d.remove(); }, 5200);
 }
 
 /* =========================================================================
@@ -655,9 +667,14 @@ function jumpSlime(power = -5.2) {
   slime.squash = -0.22;
 }
 
+let slimeRectCache = { left: 0, top: 0, width: 96, height: 96, checkedAt: 0 };
 function drawSlime(t, dt) {
   const step = Math.min(3, dt / 16.67);
-  const r = mascotBtn.getBoundingClientRect();
+  if (t - slimeRectCache.checkedAt > 200) {
+    const r = mascotBtn.getBoundingClientRect();
+    slimeRectCache = { left: r.left, top: r.top, width: r.width, height: r.height, checkedAt: t };
+  }
+  const r = slimeRectCache;
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const targetX = Math.max(-1, Math.min(1, (mouseX - cx) / 170)) * 1.1;
   const targetY = Math.max(-1, Math.min(1, (mouseY - cy) / 170)) * 1.1;
@@ -762,12 +779,12 @@ function drawSlime(t, dt) {
 
 const SLIME_TIPS = [
   "Everything runs in your browser. Your PDFs never touch a server!",
-  "All 6 tools are enchanted! Press 1-6 to open any of them.",
+  "Click More Features for 56 bonus tools — 62 PDF/image tools total!",
+  "Try Redact Keyword in More Features — it truly flattens redacted text!",
+  "Press 1-6 for main tools, or More Features for N-up, booklet, calendars & PNG export!",
   "Press 7 to eat a Golden Apple, 8 for TNT, or 9 for Emeralds!",
   "Hover any item to see its Minecraft tooltip + item ID.",
   "Scroll your mouse wheel over the hotbar to cycle slots like Minecraft!",
-  "Catch floating green XP orbs for levels (and the levelup.ogg sound)!",
-  "Click the yellow splash text to reroll it like Minecraft's title screen!",
   "Try the sun button up top — night mode has a moon and stars."
 ];
 let tipIdx = 0;
@@ -831,12 +848,15 @@ async function downloadAll(items) {
   }
 }
 
-async function openPdfDoc(file) {
+async function openPdfDoc(file, loadOpts) {
   const { PDFDocument } = ensurePdfLib();
   const bytes = new Uint8Array(await file.arrayBuffer());
   try {
-    return await PDFDocument.load(bytes);
-  } catch {
+    return await PDFDocument.load(bytes, loadOpts || {});
+  } catch (err) {
+    if (err && err.message && /encrypted/i.test(err.message) && !(loadOpts && loadOpts.ignoreEncryption)) {
+      throw new Error('Could not read "' + file.name + '" — it is password-locked. Try Remove Restrictions in More Features for owner-locked PDFs.');
+    }
     throw new Error('Could not read "' + file.name + '" — it may be password-protected or damaged.');
   }
 }
@@ -1324,7 +1344,8 @@ function showTooltip(card, t, ready, slotNum) {
 
   const keyLine = document.createElement("div");
   keyLine.className = "tt-key";
-  keyLine.textContent = "Press [" + slotNum + "] or click to open | " + t.cat.toUpperCase();
+  const catLabel = t.catLabel || t.cat.toUpperCase();
+  keyLine.textContent = (slotNum ? "Press [" + slotNum + "] or click to open" : "Click to open") + " | " + catLabel;
 
   const idLine = document.createElement("div");
   idLine.className = "tt-id";
@@ -1337,12 +1358,14 @@ function showTooltip(card, t, ready, slotNum) {
   const tw = tooltipEl.offsetWidth;
   const th = tooltipEl.offsetHeight;
   let left = r.right + 12;
-  if (left + tw > window.innerWidth - 10) left = r.left - tw - 12;
-  if (left < 8) left = Math.min(Math.max(8, r.left), window.innerWidth - tw - 8);
+  if (left + tw > window.innerWidth - 12) left = r.left - tw - 12;
+  left = Math.max(10, Math.min(left, window.innerWidth - tw - 12));
   let top = r.top - 6;
-  top = Math.max(10, Math.min(top, window.innerHeight - th - 135));
-  tooltipEl.style.left = left + "px";
-  tooltipEl.style.top = top + "px";
+  const bottomLimit = Math.max(60, window.innerHeight - th - 150);
+  if (top > bottomLimit) top = Math.max(10, r.top - th - 8);
+  top = Math.max(10, Math.min(top, bottomLimit));
+  tooltipEl.style.left = Math.round(left) + "px";
+  tooltipEl.style.top = Math.round(top) + "px";
 }
 function hideTooltip() { tooltipEl.hidden = true; }
 window.addEventListener("scroll", hideTooltip, true);
@@ -1485,24 +1508,26 @@ search.addEventListener("input", () => {
 document.addEventListener("keydown", e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = document.activeElement && document.activeElement.tagName;
-  const typing = tag === "INPUT" || tag === "TEXTAREA";
+  const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
   if (e.key === "/" && !typing) {
     e.preventDefault();
-    search.focus();
+    if (!chestModal.hidden) $("chest-search").focus();
+    else if (modal.hidden) search.focus();
     return;
   }
   if (e.key === "Escape") {
     hideTooltip();
-    // If modal is closed and you're typing in search, Esc unfocuses search so 1-9 work again
-    if (modal.hidden && typing && document.activeElement) {
+    if (!modal.hidden) { closeModal(); return; }
+    if (!chestModal.hidden) { closeChest(); return; }
+    // If both modals are closed and you're typing in a search box, Esc unfocuses it so 1-9 work again
+    if (typing && document.activeElement) {
       document.activeElement.blur();
       return;
     }
-    closeModal();
     return;
   }
-  if (!typing && modal.hidden && /^[1-9]$/.test(e.key)) {
+  if (!typing && modal.hidden && chestModal.hidden && /^[1-9]$/.test(e.key)) {
     e.preventDefault();
     const idx = Number(e.key) - 1;
     Sfx.play("click", 0.35);
@@ -1553,9 +1578,200 @@ function optField(value, placeholder, onInput, type = "text") {
   return input;
 }
 
+/* ---------- Schema-driven option controls for the 56 bonus tools ----------
+   Controls render ONCE per modal open and write straight into state.opts[t.id],
+   so typing/sliding never rebuilds the DOM or steals focus. */
+function getToolOpts(t) {
+  const schema = t.opts || [];
+  if (!state.opts[t.id]) state.opts[t.id] = {};
+  const o = state.opts[t.id];
+  const walk = list => {
+    for (const s of list || []) {
+      if (!s) continue;
+      if (s.cols) { walk(s.cols); continue; }
+      if (s.key && !(s.key in o)) o[s.key] = s.def;
+    }
+  };
+  walk(schema);
+  return o;
+}
+
+function normalizeOptChoices(s) {
+  return (s.options || []).map(c => Array.isArray(c) ? { label: c[0], value: c[1] } : c);
+}
+
+function renderOptControl(t, s, o, target) {
+  if (!s) return;
+  if (s.type === "note") {
+    target.appendChild(optHint(s.text));
+    return;
+  }
+  if (s.cols) {
+    const grid = optEl("div", "opt-two-col");
+    for (const sub of s.cols) {
+      const cell = optEl("div");
+      if (sub.label && sub.type !== "checkbox") cell.appendChild(optEl("span", "opt-sub-label", sub.label));
+      renderOptControl(t, Object.assign({}, sub, { label: sub.type === "checkbox" ? sub.label : "" }), o, cell);
+      grid.appendChild(cell);
+    }
+    target.appendChild(grid);
+    return;
+  }
+  if (s.type === "custom") {
+    const box = optEl("div", "opt-custom");
+    if (typeof s.render === "function") s.render(box, o, t);
+    if (s.hint) box.appendChild(optHint(s.hint));
+    target.appendChild(box);
+    return;
+  }
+  if (s.type === "file") {
+    const g = optGroup(s.label || "Pick a file");
+    const row = optEl("div", "opt-file-row");
+    const btn = optEl("button", "mc-btn", s.buttonLabel || "Choose file...");
+    btn.type = "button";
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = s.accept || "image/*";
+    inp.hidden = true;
+    const nameEl = optEl("span", "opt-file-name", o[s.key] && o[s.key].name ? o[s.key].name : (s.placeholder || "No file chosen yet"));
+    if (o[s.key] && o[s.key].name) nameEl.classList.add("has-file");
+    const prev = optEl("img", "opt-file-preview");
+    prev.alt = "";
+    prev.hidden = true;
+    let previewUrl = null;
+    const showPreview = f => {
+      if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+      if (f && f.type && f.type.startsWith("image/")) {
+        previewUrl = URL.createObjectURL(f);
+        prev.src = previewUrl;
+        prev.hidden = false;
+      } else {
+        prev.removeAttribute("src");
+        prev.hidden = true;
+      }
+    };
+    if (o[s.key]) showPreview(o[s.key]);
+    btn.onclick = () => { Sfx.play("click", 0.4); inp.click(); };
+    inp.addEventListener("change", () => {
+      const f = inp.files && inp.files[0];
+      if (!f) return;
+      o[s.key] = f;
+      nameEl.textContent = f.name + " (" + fmtBytes(f.size) + ")";
+      nameEl.classList.add("has-file");
+      showPreview(f);
+      Sfx.play("pop", 0.45);
+    });
+    row.append(btn, nameEl);
+    g.append(row, prev, inp);
+    if (s.hint) g.appendChild(optHint(s.hint));
+    target.appendChild(g);
+    return;
+  }
+
+  const g = optGroup(s.type === "checkbox" ? "" : (s.label || ""));
+  const cur = s.key ? o[s.key] : s.def;
+
+  if (s.type === "choice") {
+    const row = optEl("div", "opt-row");
+    const choices = normalizeOptChoices(s);
+    const buttons = [];
+    choices.forEach(c => {
+      const b = optEl("button", "mc-btn" + (c.value === cur ? " active" : ""), c.label);
+      b.type = "button";
+      b.onclick = () => {
+        o[s.key] = c.value;
+        buttons.forEach(([btn, val]) => btn.classList.toggle("active", val === o[s.key]));
+        Sfx.play("click", 0.5);
+      };
+      buttons.push([b, c.value]);
+      row.appendChild(b);
+    });
+    g.appendChild(row);
+  } else if (s.type === "select") {
+    const sel = optEl("select", "mc-field mc-select");
+    for (const c of normalizeOptChoices(s)) {
+      const op = document.createElement("option");
+      op.value = String(c.value);
+      op.textContent = c.label;
+      if (c.value === cur) op.selected = true;
+      // Keep original typed value (number vs string) via index lookup
+      sel.appendChild(op);
+    }
+    sel.addEventListener("change", () => {
+      const list = normalizeOptChoices(s);
+      const idx = sel.selectedIndex;
+      if (list[idx]) o[s.key] = list[idx].value;
+    });
+    g.appendChild(sel);
+  } else if (s.type === "range") {
+    const wrap = optEl("div", "opt-range-wrap");
+    const r = optEl("input", "mc-range");
+    r.type = "range";
+    r.min = s.min; r.max = s.max;
+    if (s.step !== undefined) r.step = s.step;
+    r.value = cur;
+    const badge = optEl("span", "opt-range-val", String(cur) + (s.suffix || ""));
+    r.addEventListener("input", () => {
+      const v = Number(r.value);
+      o[s.key] = v;
+      badge.textContent = String(v) + (s.suffix || "");
+    });
+    wrap.append(r, badge);
+    g.appendChild(wrap);
+  } else if (s.type === "color") {
+    const row = optEl("div", "opt-color-row");
+    const inp = optEl("input", "opt-color");
+    inp.type = "color";
+    inp.value = cur || "#000000";
+    const hex = optEl("span", "opt-color-hex", String(cur || "#000000").toUpperCase());
+    inp.addEventListener("input", () => {
+      o[s.key] = inp.value;
+      hex.textContent = inp.value.toUpperCase();
+    });
+    row.append(inp, hex);
+    g.appendChild(row);
+  } else if (s.type === "checkbox") {
+    const lab = optEl("label", "opt-check-label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = Boolean(cur);
+    cb.addEventListener("change", () => { o[s.key] = cb.checked; });
+    lab.append(cb, optEl("span", "", s.label || ""));
+    g.appendChild(lab);
+  } else if (s.type === "textarea") {
+    const ta = optEl("textarea", "mc-field");
+    ta.rows = s.rows || 3;
+    ta.value = cur == null ? "" : String(cur);
+    ta.placeholder = s.placeholder || "";
+    ta.addEventListener("input", () => { o[s.key] = ta.value; });
+    g.appendChild(ta);
+  } else if (s.type === "number") {
+    const inp = optField(cur == null ? "" : cur, s.placeholder || "", v => {
+      o[s.key] = v === "" ? "" : Number(v);
+    }, "number");
+    if (s.min !== undefined) inp.min = s.min;
+    if (s.max !== undefined) inp.max = s.max;
+    if (s.step !== undefined) inp.step = s.step;
+    g.appendChild(inp);
+  } else {
+    // text
+    g.appendChild(optField(cur == null ? "" : cur, s.placeholder || "", v => { o[s.key] = v; }, s.inputType || "text"));
+  }
+
+  if (s.hint) g.appendChild(optHint(s.hint));
+  target.appendChild(g);
+}
+
+function renderExtraOptions(t) {
+  optionsEl.innerHTML = "";
+  const o = getToolOpts(t);
+  for (const s of t.opts || []) renderOptControl(t, s, o, optionsEl);
+}
+
 function renderOptionsForTool(t) {
   optionsEl.innerHTML = "";
   if (!t) return;
+  if (t.opts) { renderExtraOptions(t); return; }
 
   if (t.id === "merge") {
     const g = optGroup("Merge order = file list order above");
@@ -1805,38 +2021,90 @@ const DZ_SUBS = {
   sign: "PDF file | draw or type your signature below"
 };
 
-function openTool(t, fromHotbar = false) {
+function showReport(text) {
+  reportBox.textContent = String(text || "");
+  reportBox.hidden = !text;
+}
+function hideReport() { reportBox.textContent = ""; reportBox.hidden = true; }
+
+function syncModalOpenClass() {
+  const anyOpen = !modal.hidden || !chestModal.hidden;
+  document.body.classList.toggle("modal-open", anyOpen);
+  if (anyOpen) hideTooltip();
+}
+
+function defaultAcceptHint(t) {
+  if (!t.accept) return "Stays 100% on your device — 0 uploads";
+  if (t.accept === ".pdf") return "PDF file(s) only | processed locally, never uploaded";
+  if (t.accept.includes("image")) return "Image files (PNG, JPG, WebP...) | processed locally";
+  return t.acceptLabel ? t.acceptLabel + " | processed locally" : "Files stay 100% on your device — 0 uploads";
+}
+
+function acceptLabelFor(t) {
+  if (t.acceptLabel) return t.acceptLabel;
+  if (t.accept === ".pdf") return "PDF files";
+  if (t.accept && t.accept.includes("image")) return "image files";
+  return "matching files";
+}
+
+function openTool(t, fromHotbar = false, fromChestFlag = false) {
   hideTooltip();
   const oldPad = $("sig-pad");
   if (oldPad) sigSavedDataUrl = oldPad.toDataURL("image/png");
+  // Remember files you already dropped into the previously open tool
+  if (state.current) state.filesByTool[state.current.id] = state.files.slice();
+
+  if (!chestModal.hidden) {
+    chestModal.hidden = true;
+  }
 
   state.current = t;
-  state.files = [];
-  state.selectedSlot = tools.indexOf(t);
-  updateHotbarSel();
+  state.fromChest = Boolean(fromChestFlag);
+  state.files = (state.filesByTool[t.id] || []).slice();
+  const mainIdx = tools.indexOf(t);
+  if (mainIdx >= 0) {
+    state.selectedSlot = mainIdx;
+    updateHotbarSel();
+  }
   flashHotbarLabel(t.name);
 
   $("modal-title").textContent = t.name;
   $("modal-desc").textContent = t.desc;
   $("dz-icon").src = t.icon;
-  fileInput.accept = t.accept;
+  $("dz-main").textContent = t.dzMain || "Drop files here or click to browse";
+  fileInput.accept = t.accept || "*/*";
   fileInput.multiple = toolAllowsMulti(t);
   fileInput.value = "";
+  runBtn.textContent = t.runLabel || "Run tool";
+  backChestBtn.hidden = !state.fromChest;
+  hideReport();
 
-  $("dz-sub").textContent = DZ_SUBS[t.id] || "Stays 100% on your device — 0 uploads";
-  if (t.id === "merge") {
+  const dzEl = $("dropzone");
+  dzEl.hidden = t.min === 0; // generators need zero input files -> no dropzone clutter!
+  $("dz-sub").textContent = DZ_SUBS[t.id] || t.dz || defaultAcceptHint(t);
+
+  if (t.min === 0) {
+    setStatus("READY [Enchanted]! No files needed — customize below and press " + (t.runLabel || "Run tool") + ".", "ok");
+  } else if (state.files.length) {
+    setStatus("Restored " + state.files.length + " file(s) you added earlier. Press " + (t.runLabel || "Run tool") + " when ready!", "ok");
+  } else if (t.id === "merge") {
     setStatus("READY [Enchanted]! Add at least 2 PDFs and press Run tool.", "ok");
   } else if (t.id === "sign") {
-    setStatus("READY [Enchanted]! Add a PDF and draw or type your signature below.", "ok");
+    setStatus("READY [Enchanted]! Add PDF(s) and draw or type your signature below.", "ok");
   } else if (t.id === "img2pdf") {
     setStatus("READY [Enchanted]! Add PNG/JPG images and press Run tool.", "ok");
+  } else if (t.min > 1) {
+    setStatus("READY [Enchanted]! Add at least " + t.min + " files and press " + (t.runLabel || "Run tool") + ".", "ok");
   } else {
-    setStatus("READY [Enchanted]! Pick your file(s) and press Run tool.", "ok");
+    setStatus("READY [Enchanted]! Pick your file(s) and press " + (t.runLabel || "Run tool") + ".", "ok");
   }
 
   renderOptionsForTool(t);
   renderFiles();
   modal.hidden = false;
+  const box = modal.querySelector(".modal-box");
+  if (box) box.scrollTop = 0;
+  syncModalOpenClass();
   Sfx.play(fromHotbar ? "pop" : "click", 0.5);
 }
 
@@ -1844,15 +2112,221 @@ function closeModal() {
   if (modal.hidden) return;
   const pad = $("sig-pad");
   if (pad) sigSavedDataUrl = pad.toDataURL("image/png");
+  if (state.current) state.filesByTool[state.current.id] = state.files.slice();
   modal.hidden = true;
   state.current = null;
   optionsEl.innerHTML = "";
-  renderGrid();
+  hideReport();
+  hideTooltip();
+  syncModalOpenClass();
   Sfx.play("click", 0.4);
 }
 
 $("modal-close").onclick = closeModal;
 modal.addEventListener("click", e => { if (e.target === modal) closeModal(); });
+
+/* =========================================================================
+   MORE FEATURES — 56 EXTRA TOOLS + CREATIVE INVENTORY CHEST
+   Tools & runners live in js/extra-tools.js (window.DOODLE_EXTRA). Hotbar 1-6
+   stays bound to the 6 core `tools` above; chest tools open the same modal.
+   ========================================================================= */
+const extraTools = (window.DOODLE_EXTRA && Array.isArray(window.DOODLE_EXTRA.tools))
+  ? window.DOODLE_EXTRA.tools
+  : [];
+
+// Shared helper API handed to every extra-tool runner: fn(files, opts, api, tool)
+const pdfApi = {
+  ensurePdfLib,
+  ensurePdfJs,
+  sleep,
+  downloadBlob,
+  downloadAll,
+  openPdfDoc,
+  savePdfBlob,
+  parsePageSpec,
+  baseName,
+  fmtBytes,
+  dataUrlToBytes,
+  setStatus,
+  showReport,
+  openTool,
+  openChest: () => openChest(),
+  zipFiles: window.DOODLE_EXTRA && window.DOODLE_EXTRA.zipFiles ? window.DOODLE_EXTRA.zipFiles : null,
+  // Resolve a page spec: blank = every page (0-based indices)
+  resolvePages(spec, pageCount) {
+    const s = String(spec == null ? "" : spec).trim();
+    if (!s) return Array.from({ length: pageCount }, (_, i) => i);
+    return parsePageSpec(s, pageCount);
+  },
+  // Load raw bytes with pdf-lib
+  async loadPdfBytes(bytes, loadOpts) {
+    const PL = ensurePdfLib();
+    return PL.PDFDocument.load(bytes, loadOpts || {});
+  }
+};
+
+if (window.DOODLE_EXTRA && window.DOODLE_EXTRA.runners) {
+  for (const t of extraTools) {
+    const fn = window.DOODLE_EXTRA.runners[t.id];
+    if (typeof fn === "function") {
+      runners[t.id] = files => fn(files, getToolOpts(t), pdfApi, t);
+    }
+  }
+}
+
+state.chestCat = "all";
+state.chestQ = "";
+const CHEST_CATS = [
+  { id: "all", label: "All", icon: MC + "blocks/enchanting_table_top.png" },
+  { id: "organize", label: "Organize", icon: MC + "blocks/shulker_box.png" },
+  { id: "convert", label: "Convert", icon: MC + "blocks/furnace_front.png" },
+  { id: "edit", label: "Edit & Stamp", icon: MC + "items/feather.png" },
+  { id: "forms", label: "Forms & Meta", icon: MC + "items/name_tag.png" },
+  { id: "craft", label: "Paper Craft", icon: MC + "items/paper.png" },
+  { id: "puzzle", label: "Puzzles", icon: MC + "blocks/note_block.png" }
+];
+const CHEST_CAT_LABELS = {
+  organize: "Organize Pages", convert: "Convert", edit: "Edit & Stamp",
+  forms: "Forms & Metadata", craft: "Paper Craft", puzzle: "Puzzles & Fun"
+};
+
+function openChest() {
+  if (!modal.hidden) closeModal();
+  chestModal.hidden = false;
+  renderChestTabs();
+  renderChestGrid();
+  syncModalOpenClass();
+  Sfx.play("pop", 0.5);
+  const cs = $("chest-search");
+  cs.value = state.chestQ;
+  if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+    setTimeout(() => { if (!chestModal.hidden) cs.focus(); }, 30);
+  }
+}
+
+function closeChest() {
+  if (chestModal.hidden) return;
+  chestModal.hidden = true;
+  hideTooltip();
+  syncModalOpenClass();
+  Sfx.play("click", 0.4);
+}
+
+function renderChestTabs() {
+  const wrap = $("chest-tabs");
+  wrap.innerHTML = "";
+  for (const c of CHEST_CATS) {
+    const count = c.id === "all" ? extraTools.length : extraTools.filter(t => t.cat === c.id).length;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mc-btn chest-tab" + (state.chestCat === c.id ? " active" : "");
+    b.dataset.cat = c.id;
+    const im = document.createElement("img");
+    im.src = c.icon;
+    im.alt = "";
+    b.append(im, document.createTextNode(c.label + " (" + count + ")"));
+    b.onclick = () => {
+      state.chestCat = c.id;
+      Sfx.play("click", 0.5);
+      renderChestTabs();
+      renderChestGrid();
+      const sc = chestModal.querySelector(".chest-scroll");
+      if (sc) sc.scrollTop = 0;
+    };
+    wrap.appendChild(b);
+  }
+}
+
+function renderChestGrid() {
+  const box = $("chest-grid");
+  box.innerHTML = "";
+  const q = state.chestQ.trim().toLowerCase();
+  const shown = extraTools.filter(t => {
+    const catOk = state.chestCat === "all" || t.cat === state.chestCat;
+    if (!catOk) return false;
+    if (!q) return true;
+    const hay = (t.name + " " + t.desc + " " + (t.keywords || "") + " " + (t.catLabel || t.cat)).toLowerCase();
+    return q.split(/\s+/).every(word => hay.includes(word));
+  });
+
+  shown.forEach(t => {
+    t.catLabel = t.catLabel || CHEST_CAT_LABELS[t.cat] || t.cat.toUpperCase();
+    const ready = Boolean(runners[t.id]);
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "card card-extra";
+    card.dataset.tool = t.id;
+    card.dataset.cat = t.cat;
+
+    const slotBox = document.createElement("div");
+    slotBox.className = "slot-box";
+    const img = document.createElement("img");
+    img.className = "slot-item-img";
+    img.src = t.icon;
+    img.alt = "";
+    img.loading = "lazy";
+    slotBox.appendChild(img);
+
+    if (ready) {
+      const glint = document.createElement("div");
+      glint.className = "enchant-glint";
+      glint.style.webkitMaskImage = 'url("' + t.icon + '")';
+      glint.style.maskImage = 'url("' + t.icon + '")';
+      slotBox.appendChild(glint);
+    }
+
+    const dur = document.createElement("div");
+    dur.className = "durability";
+    const fill = document.createElement("i");
+    fill.style.width = ready ? "100%" : "32%";
+    fill.style.background = ready ? "#55ff55" : "#ffb02e";
+    dur.appendChild(fill);
+    slotBox.appendChild(dur);
+
+    const name = document.createElement("span");
+    name.className = "card-name";
+    name.textContent = t.name;
+    const st = document.createElement("span");
+    st.className = "card-state " + (ready ? "ready" : "crafting");
+    st.textContent = ready ? "READY [Enchanted]" : "CRAFTING...";
+
+    card.append(slotBox, name, st);
+    card.addEventListener("mouseenter", () => showTooltip(card, t, ready, 0));
+    card.addEventListener("mouseleave", hideTooltip);
+    card.addEventListener("focus", () => showTooltip(card, t, ready, 0));
+    card.addEventListener("blur", hideTooltip);
+    card.onclick = () => {
+      hideTooltip();
+      openTool(t, false, true);
+    };
+    box.appendChild(card);
+  });
+
+  if (!shown.length) {
+    const empty = document.createElement("div");
+    empty.className = "chest-empty";
+    empty.textContent = 'No bonus tools match "' + state.chestQ.trim() + '" here. Try another keyword or switch to the All tab!';
+    box.appendChild(empty);
+  }
+
+  const catObj = CHEST_CATS.find(c => c.id === state.chestCat);
+  $("chest-count").textContent = "Showing " + shown.length + " of " + extraTools.length + " bonus tools" +
+    (state.chestCat !== "all" && catObj ? " in " + catObj.label : "") + " — all enchanted & client-side";
+}
+
+$("more-btn").addEventListener("click", openChest);
+$("more-banner-btn").addEventListener("click", openChest);
+$("chest-close").onclick = closeChest;
+chestModal.addEventListener("click", e => { if (e.target === chestModal) closeChest(); });
+$("chest-search").addEventListener("input", e => {
+  state.chestQ = e.target.value;
+  hideTooltip();
+  renderChestGrid();
+});
+backChestBtn.addEventListener("click", () => {
+  closeModal();
+  openChest();
+});
 
 /* ---------- File handling (filter types, reorder, remove) ---------- */
 function isAccepted(file, accept) {
@@ -1890,9 +2364,9 @@ function addFiles(fileListLike) {
 
   Sfx.play("pop", 0.5);
   if (skipped > 0) {
-    setStatus("Skipped " + skipped + " file(s): this tool needs " + (t.id === "img2pdf" ? "PNG/JPG images" : "PDF files") + ".", "warn");
+    setStatus("Skipped " + skipped + " file(s): this tool needs " + acceptLabelFor(t) + ".", "warn");
   } else if (state.files.length && runners[t.id]) {
-    setStatus("Added " + state.files.length + " file(s). Press Run tool when ready!", "ok");
+    setStatus("Added " + state.files.length + " file(s). Press " + (t.runLabel || "Run tool") + " when ready!", "ok");
   }
   renderFiles();
 }
@@ -1908,7 +2382,7 @@ function renderFiles() {
     const iconBox = document.createElement("div");
     iconBox.className = "f-slot";
     const im = document.createElement("img");
-    im.src = t && t.id === "img2pdf" ? t.icon : MC + "items/paper.png";
+    im.src = (f.type && f.type.startsWith("image/")) ? MC + "items/painting.png" : (t && t.icon ? t.icon : MC + "items/paper.png");
     im.alt = "";
     iconBox.appendChild(im);
 
@@ -1970,8 +2444,18 @@ function renderFiles() {
     fileList.appendChild(li);
   });
 
-  runBtn.disabled = state.busy || !t || state.files.length < t.min;
+  runBtn.disabled = state.busy || !t || state.files.length < (t.min || 0);
+  clearFilesBtn.hidden = state.files.length === 0;
 }
+
+clearFilesBtn.onclick = () => {
+  if (state.busy) return;
+  state.files = [];
+  if (state.current) state.filesByTool[state.current.id] = [];
+  Sfx.play("dig", 0.4);
+  setStatus("Cleared file list. Add fresh files above (or press Run for generators).", "");
+  renderFiles();
+};
 
 fileInput.addEventListener("change", () => {
   addFiles(fileInput.files);
@@ -2024,6 +2508,8 @@ runBtn.onclick = async () => {
     addXp(25);
     showToast(t.name + " complete - 0 uploads!", "Advancement Made!", false, t.icon);
     slimeSay("NAILED IT! " + t.name + " finished locally. +25 XP!");
+    // If runner produced a report box below the fold, make sure user notices it
+    if (!reportBox.hidden) reportBox.scrollIntoView({ block: "nearest", behavior: "smooth" });
   } catch (err) {
     const message = err && err.message ? err.message : String(err);
     setStatus("Error: " + message, "err");
@@ -2058,10 +2544,6 @@ let fpsFrames = 0, fpsLast = performance.now();
 function loop(t) {
   const dt = Math.min(50, t - lastFrame);
   lastFrame = t;
-
-  // Vanilla-style sinusoidal splash pulse + -20deg tilt
-  const pulse = 1.06 + Math.sin(t / 130) * 0.07;
-  splashBtn.style.transform = "rotate(-20deg) scale(" + pulse.toFixed(3) + ")";
 
   drawParticles(dt);
   drawSlime(t, dt);
@@ -2110,7 +2592,8 @@ setTimeout(() => {
 }, 900);
 
 setTimeout(() => {
-  flashHotbarLabel("All 6 tools enchanted & ready — press 1-6!");
-  slimeSay("Yo! All 6 PDF tools are enchanted & live. Press 1-6 for tools, 7 for snacks, 8 for BOOM!");
+  const totalCount = tools.length + extraTools.length;
+  flashHotbarLabel(tools.length + " main tools + " + extraTools.length + " in More Features!");
+  slimeSay("Yo! " + totalCount + " tools enchanted & live. Press 1-6, or click More Features for " + extraTools.length + " bonus tools!");
 }, 2000);
 
