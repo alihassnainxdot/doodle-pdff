@@ -39,7 +39,7 @@ body {
     transform: rotate(-2deg);
     }
 
-.local-note {font-family: "Caveat" , cursive , font-size: 1.3rem;}
+.local-note {font-family: "Caveat" , cursive ; font-size: 1.3rem;}
 
 .tape{
     background: var(--yeallow);
