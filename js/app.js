@@ -1438,112 +1438,96 @@ setTimeout(() => {
    Write these 3 pieces YOURSELF in VS Code. Do NOT paste — TYPE them line by
    line so Hackatime counts them 1x and you actually learn how they work!
 
+   HOW THE MARKERS WORK:
+   The instruction boxes like this one are COMMENTS (ignored by JavaScript).
+   The empty lines between "// >>>>> YOUR TODO ..." and "// <<<<< END ..." are
+   REAL CODE SPACE — NOT commented out! Type your code right in that space.
+
    GOLDEN RULES:
    - Keep VS Code opened on the doodle-pdff folder so Hackatime logs to doodle-pdf.
    - Press Ctrl+S often to save (Live Server / refresh will update the site).
    - If you get an error, open browser DevTools (F12 -> Console) and read it!
    - Commit in GitHub Desktop after EACH thing you finish!
      e.g. "add golden apple effect", "add tnt explosion", "wire up rotate pdf".
-   =========================================================================
 
-
-   -------------------------------------------------------------------------
    REFERENCE EXAMPLE (scroll up to see "function tossEmerald(x, y)"):
-   It shows you how to:
-     - play sounds:      Sfx.play("orb", 0.55);
+   It shows you how to use our helper functions:
+     - play sounds:      Sfx.play("orb", 0.55);   (or with delay: Sfx.play("burp", 0.6, 650);)
      - spawn particles:  burstChroma(x, y, ["#33d6a6", "#ffffff"], 20, 6);
                          burstHearts(x, y, 8);
                          burstBlock(x, y, "grass_side", 20);
      - give XP:          addXp(15);
      - make slime talk:  slimeSay("Your message here!");
-   -------------------------------------------------------------------------
+   ========================================================================= */
 
 
-   >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+/* =========================================================================
    TODO #1 — GOLDEN APPLE (Hotbar slot 7 / key 7)
-   >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
    Write a function called:  eatGoldenApple(x, y)
-   What it should do when someone clicks the Golden Apple:
-     1. Play the eating sound 2 times in a row, then a burp:
+   What it should do when someone presses 7 or clicks the Golden Apple:
+     1. Play eating sounds and a burp (3rd argument of Sfx.play = delay in ms):
           Sfx.play("eat", 0.6);
-          Sfx.play("eat", 0.6, 260);   // 3rd argument = milliseconds delay!
+          Sfx.play("eat", 0.6, 260);
           Sfx.play("burp", 0.6, 650);
-     2. Burst hearts and golden particles at (x, y) using burstHearts and burstChroma.
-          Tip: gold colors are "#ffd166" and "#fff35c".
-     3. Give the player 15 XP with addXp(15).
-     4. Call slimeSay(...) with a funny message about eating a golden apple.
-
-   Write your function right under this line (between the arrows):
-   >>>>> YOUR TODO #1 CODE BELOW >>>>>
-
-
-
-   <<<<< END OF TODO #1 <<<<<
+     2. Burst hearts and gold particles:
+          burstHearts(x, y, 10);
+          burstChroma(x, y, ["#ffd166", "#fff35c"], 24, 5);
+     3. Give 15 XP:   addXp(15);
+     4. Make slime talk:   slimeSay("your funny message here");
+   ========================================================================= */
+// >>>>> YOUR TODO #1 CODE BELOW (type in the empty space under this line) >>>>>
 
 
 
-   >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+// <<<<< END OF TODO #1 <<<<<
+
+
+/* =========================================================================
    TODO #2 — TNT EXPLOSION (Hotbar slot 8 / key 8)
-   >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
    Write a function called:  tntExplode(x, y)
    What it should do:
-     1. Play the explosion sound:   Sfx.play("explode", 0.65);
-     2. Shake the screen using our CSS class (we already wrote .shake in style.css!):
+     1. Play boom:   Sfx.play("explode", 0.65);
+     2. Shake screen (we already wrote .shake in css/style.css):
           document.body.classList.add("shake");
           setTimeout(() => document.body.classList.remove("shake"), 400);
-     3. Spawn THREE big bursts at (x, y):
-          - burstChroma(x, y, ["#ff5500", "#ffb700", "#3a3a3a"], 50, 11);  (fire + smoke colors)
-          - burstBlock(x, y, "dirt", 28);   (real flying dirt chunks!)
-          - burstBlock(x, y, "stone", 18);  (real flying stone chunks!)
-     4. Give 5 XP and make Doodle Slime say something dramatic (like "MY EARS!!").
-
-   Write your function right under this line (between the arrows):
-   >>>>> YOUR TODO #2 CODE BELOW >>>>>
-
-
-
-   <<<<< END OF TODO #2 <<<<<
+     3. Three bursts (fire + smoke, plus real dirt & stone block shards!):
+          burstChroma(x, y, ["#ff5500", "#ffb700", "#3a3a3a"], 50, 11);
+          burstBlock(x, y, "dirt", 28);
+          burstBlock(x, y, "stone", 18);
+     4. Give 5 XP and make Doodle Slime yell something dramatic!
+   ========================================================================= */
+// >>>>> YOUR TODO #2 CODE BELOW (type in the empty space under this line) >>>>>
 
 
 
-   >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-   TODO #3 — ROTATE PDF (makes Rotate PDF go from CRAFTING -> READY!)
-   >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+// <<<<< END OF TODO #2 <<<<<
+
+
+/* =========================================================================
+   TODO #3 — ROTATE PDF (makes Rotate PDF flip from CRAFTING -> READY!)
    The UI is ALREADY DONE for you:
-     - User picks 1 PDF -> arrives in "files" (an Array of File objects, use files[0])
+     - User picks 1 PDF -> arrives in "files" (an Array of File objects -> files[0])
      - User clicks 90 / 180 / 270 deg -> saved in state.rotateAngle (a number!)
-     - When runners.rotate exists, our site automatically:
-         * flips Rotate's card badge to READY and lights its enchanted glint!
-         * calls your function when they press "Run tool"
-     - "files[0].arrayBuffer()" reads the file's raw bytes (await it!)
-     - downloadBlob(blob, "filename.pdf") downloads the result locally (already written above)
+     - Once runners.rotate exists, our site AUTOMATICALLY:
+         * flips Rotate's card badge to READY [Enchanted] with purple glint
+         * calls your function with "files" when they press "Run tool"
+         * shows whatever string you "return" in green in #status!
 
-   Exact skeleton to TYPE (fill in each ___ step by following the hints):
-     runners.rotate = async function (files) {
-       const { PDFDocument, degrees } = window.PDFLib;
-
-       // STEP A: read the first file into bytes (Uint8Array) and load it into pdf-lib:
-       //   const bytes = new Uint8Array(await files[0].arrayBuffer());
-       //   const doc = await PDFDocument.load(bytes);
-
-       // STEP B: loop over doc.getPages() and rotate EVERY page relative to its current angle:
-       //   Hint: page.getRotation().angle gives the current angle in degrees (a number).
-       //   Call:  page.setRotation(degrees( page.getRotation().angle + state.rotateAngle ));
-       //   Write it with a for...of loop:
-       //   for (const page of doc.getPages()) { ... }
-
-       // STEP C: save the modified PDF and trigger the download:
-       //   const outBytes = await doc.save();
-       //   downloadBlob(new Blob([outBytes], { type: "application/pdf" }), "doodle-rotated.pdf");
-
-       // STEP D: return a success message string that shows in #status:
-       //   return "Rotated " + doc.getPageCount() + " pages by " + state.rotateAngle + " deg!";
-     };
-
-   Write your function right under this line (between the arrows):
-   >>>>> YOUR TODO #3 CODE BELOW >>>>>
+   Follow these 4 steps INSIDE runners.rotate:
+     STEP A: const bytes = new Uint8Array(await files[0].arrayBuffer());
+             const doc = await PDFDocument.load(bytes);
+     STEP B: loop "for (const page of doc.getPages())" and call:
+             page.setRotation(degrees(page.getRotation().angle + state.rotateAngle));
+             (Note: pdf-lib's degrees() only accepts multiples of 90!)
+     STEP C: const outBytes = await doc.save();
+             downloadBlob(new Blob([outBytes], { type: "application/pdf" }), "doodle-rotated.pdf");
+     STEP D: return "Rotated " + doc.getPageCount() + " pages by " + state.rotateAngle + " deg!";
+   ========================================================================= */
+// >>>>> YOUR TODO #3 CODE BELOW (type in the empty space under this line) >>>>>
 
 
 
-   <<<<< END OF TODO #3 <<<<<
-*/
+// <<<<< END OF TODO #3 <<<<<
+
+// Runs once on page load AFTER your TODO #3 above, so Rotate shows READY immediately!
+renderGrid();
