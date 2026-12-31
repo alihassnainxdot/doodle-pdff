@@ -3,55 +3,153 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>doodle-pdf</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Caveat:wght@600&family=Plus+Jakarta+Sans:wght@400;600;700&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
+  <title>doodle-pdf | Minecraft Edition</title>
+  <link rel="icon" type="image/png" href="assets/mc/items/chain.png">
   <link rel="stylesheet" href="css/style.css">
+  <!-- pdf-lib runs 100% in your browser: it merges and edits PDFs without any server -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js" defer></script>
   <script src="js/app.js" defer></script>
 </head>
+<body data-sky="day">
+
+  <!-- ================= LIVING MINECRAFT WORLD (real game textures) ================= -->
+  <div class="world" aria-hidden="true">
+    <div class="stars" id="stars"></div>
+    <div class="cloud-layer cloud-far"></div>
+    <div class="cloud-layer cloud-near"></div>
+    <div class="celestial">
+      <img class="sun-img" src="assets/mc/env/sun.png" alt="">
+      <img class="moon-img" src="assets/mc/env/moon_full.png" alt="">
+    </div>
+    <canvas id="terrain-canvas" class="terrain-canvas"></canvas>
+  </div>
+
+  <!-- Floating XP orbs (sit above world, behind panels so they never block buttons) -->
+  <div class="orbs" id="orbs" aria-hidden="false"></div>
+
+  <!-- ================= TOP BAR ================= -->
+  <header class="site-header">
+    <a class="logo" href="./" aria-label="doodle-pdf home">
+      <span class="logo-text" data-text="doodle-pdf">doodle-pdf</span>
+      <span class="logo-sub">PDF CRAFTING TABLE</span>
+    </a>
+    <div class="hud-right">
+      <span class="mode-tag">SURVIVAL | LOCAL</span>
+      <button type="button" id="sky-btn" class="mc-btn mc-icon-btn" title="Change time of day (day / sunset / night)" aria-label="Change time of day"></button>
+      <button type="button" id="sfx-btn" class="mc-btn mc-icon-btn" title="Toggle Minecraft sounds" aria-label="Toggle Minecraft sounds"></button>
+    </div>
+  </header>
+
+  <!-- Obsidian news ticker with real block icons -->
+  <div class="tape" aria-hidden="true">
+    <div class="tape-inner" id="tape-inner"></div>
+  </div>
+
+  <!-- ================= PAGE CONTENT ================= -->
+  <main class="wrap">
+    <section class="hero">
+      <div class="title-box">
+        <h1>doodle-pdf</h1>
+        <button type="button" id="splash" class="splash" title="Click to reroll splash!">100% client-side!!</button>
+      </div>
+      <p class="subtitle">Punch trees, craft PDFs. Zero uploads, everything runs in your browser.</p>
+      <div class="local-note">
+        <span class="note-dot"></span>
+        <span>Merge PDFs is enchanted &amp; live. Type the TODOs in js/app.js to craft the rest!</span>
+      </div>
+    </section>
+
+    <!-- Real Minecraft container window (window.png 9-slice texture) -->
+    <section class="gui-panel" aria-label="PDF tool inventory">
+      <div class="gui-header">
+        <span class="gui-title">Crafting - PDF Inventory</span>
+        <span class="gui-hint">Keys 1-6 open tools | 7-9 use items | / search | Esc close</span>
+      </div>
+
+      <div class="bar">
+        <div class="search-wrap">
+          <input id="search" type="text" placeholder="Search recipes..." autocomplete="off" aria-label="Search tools">
+        </div>
+        <div id="pills" class="pills" role="group" aria-label="Categories"></div>
+      </div>
+
+      <div id="grid" class="grid"></div>
+
+      <div class="footer-bar">
+        <img src="assets/mc/items/emerald.png" alt="" class="mini-item">
+        <span class="footer-note">Hover an item for its Minecraft tooltip. Click dirt blocks or buttons for real particles.</span>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= TOOL MODAL ================= -->
   <div id="modal" class="modal" hidden>
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-head">
-        <h2 id="modal-title"></h2>
-        <button id="modal-close" type="button" aria-label="Close">x</button>
+        <h2 id="modal-title">Tool</h2>
+        <button type="button" id="modal-close" class="mc-close" aria-label="Close window"></button>
       </div>
       <p id="modal-desc"></p>
+
       <label id="dropzone" class="dropzone">
-        <input id="file-input" type="file" hidden>
-        <span>Drop files here or click to choose</span>
+        <input type="file" id="file-input" hidden>
+        <img id="dz-icon" class="dz-icon" src="assets/mc/items/paper.png" alt="">
+        <span class="dz-main">Drop files here or click to browse</span>
+        <span id="dz-sub" class="dz-sub"></span>
       </label>
+
       <ul id="file-list"></ul>
-      <div id="options"></div>
-      <button id="run-btn" type="button" disabled>Run tool</button>
-      <p id="status"></p>
-    </div>
-  </div>
-<body>
-  <header class="site-header">
-    <a class="logo" href="./">doodle<span>-pdf</span></a>
-    <span class="local-note">runs locally · files never uploaded</span>
-  </header>
+      <div id="options" class="options"></div>
 
-  <div class="tape">
-    <div class="tape-inner">
-      <span>merge · split · rotate · images to pdf · pdf to images · compress ·</span>
-      <span>merge · split · rotate · images to pdf · pdf to images · compress ·</span>
+      <div class="modal-actions">
+        <button type="button" id="run-btn" class="mc-btn mc-btn-big" disabled>Run tool</button>
+      </div>
+      <p id="status" aria-live="polite"></p>
     </div>
   </div>
 
-  <main class="wrap">
-    <section class="hero">
-      <h1>PDF tools, right in your browser.</h1>
-      <p class="subtitle">Pick a tool, drop a file, download the result.</p>
-    </section>
+  <!-- ================= MINECRAFT TOOLTIP (follows hovered card) ================= -->
+  <div id="mc-tooltip" class="mc-tooltip" hidden></div>
 
-    <div class="bar">
-      <input id="search" type="search" placeholder="Search tools (/)" aria-label="Search tools">
-      <div id="pills" class="pills"></div>
+  <!-- ================= SLIME MASCOT + MINECRAFT CHAT ================= -->
+  <div class="mascot-layer">
+    <div id="chat" class="chat-log" aria-live="polite"></div>
+    <button type="button" id="mascot" class="mascot" aria-label="Doodle Slime - click for tips">
+      <canvas id="slime-canvas" width="24" height="24"></canvas>
+    </button>
+  </div>
+
+  <!-- ================= REAL MINECRAFT HOTBAR + XP BAR HUD ================= -->
+  <nav class="mc-hud" aria-label="Tool hotbar">
+    <div class="mc-hud-inner">
+      <div id="hotbar-label" class="hotbar-label"></div>
+      <div class="xp-level-row"><span id="xp-level" class="xp-level">0</span></div>
+      <div class="xp-bar" aria-label="Experience progress">
+        <img class="xp-bar-img" src="assets/mc/gui/xp_bar_bg.png" alt="">
+        <div class="xp-clip" id="xp-fill">
+          <img class="xp-fill-img" src="assets/mc/gui/xp_bar_fill.png" alt="">
+        </div>
+      </div>
+      <div class="hotbar" id="hotbar">
+        <img class="hotbar-bg" src="assets/mc/gui/hotbar.png" alt="">
+        <div id="hotbar-slots" class="hotbar-slots"></div>
+        <img id="hotbar-sel" class="hotbar-sel" src="assets/mc/gui/hotbar_selection.png" alt="">
+      </div>
     </div>
+  </nav>
 
-    <section id="grid" class="grid" aria-live="polite"></section>
-  </main>
+  <!-- F3 style debug corner -->
+  <div class="debug-hud" aria-hidden="true">
+    <div>doodle-pdf (Minecraft 1.20.4 assets)</div>
+    <div><span id="fps">60</span> fps | 0 uploads</div>
+    <div id="debug-pos">Block: 0, 64, 0</div>
+  </div>
+
+  <!-- Real advancement toast container -->
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <!-- Particle overlay (block-break shards, XP sparkles, hearts) -->
+  <canvas id="fx" class="fx-canvas"></canvas>
+
 </body>
 </html>
