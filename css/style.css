@@ -50,7 +50,7 @@ body {
 
 }
 
-.tape-inner {display : inline-flex; animation: slide 25s linier infinite ; }
+.tape-inner {display : inline-flex; animation: slide 25s linear infinite ; }
 .tape-inner span{font-family : "Fredoka" , sans-serif ; padding-right: 24px ;}
 
 @keyframes slide{
