@@ -1,0 +1,13 @@
+﻿# OS junk files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Editor local settings
+.vscode/
+
+# Environment secrets (never commit API keys!)
+.env
+
+# Dependencies / build folders (if we ever add them later)
+node_modules/
