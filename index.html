@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>doodle-pdf</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Fredoka:wght@500;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="logo" href="/">doodle-pdf</a>
+    <span class="local-note">runs locally · files never uploaded</span>
+  </header>
+
+  <div class="tape">
+    <div class="tape-inner">
+      <span>merge · split · rotate · images to pdf · pdf to images · compress ·</span>
+      <span>merge · split · rotate · images to pdf · pdf to images · compress ·</span>
+    </div>
+  </div>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>PDF tools, right in your browser.</h1>
+      <p class="subtitle">Pick a tool, drop a file, download the result.</p>
+    </section>
+
+    <div class="bar">
+      <input id="search" type="search" placeholder="Search tools (/)" aria-label="Search tools">
+      <div id="pills" class="pills"></div>
+    </div>
+
+    <section id="grid" class="grid" aria-live="polite"></section>
+  </main>
+</body>
+</html>
