@@ -28,12 +28,12 @@ body {
 .logo{
     font-family: "Fredoka" , sans-serif;
     font-weight: 700;
-    font-size: 15.rem;
+    font-size: 1.5rem;
     color: var(--ink);
     text-decoration: none ;
     background: var(--pink);
     border: 2px solid var(--ink);
-    border-radius: var(var(--radius));
+    border-radius: var(--radius);
     padding: 2px 14px;
     box-shadow: 3px 3px 0 var(--ink);
     transform: rotate(-2deg);
@@ -42,7 +42,7 @@ body {
 .local-note {font-family: "Caveat" , cursive ; font-size: 1.3rem;}
 
 .tape{
-    background: var(--yeallow);
+    background: var(--yellow);
     border-bottom: 2px solid var(--ink);
     overflow: hidden;
     white-space: nowrap ; 
@@ -50,14 +50,14 @@ body {
 
 }
 
-.tape-inner {display : inline-flwx; animation: slide 25s linier infinite ; }
-.tape-inner span{font-family : "feredoka" , sans-serif ; padding-right: 24px ;}
+.tape-inner {display : inline-flex; animation: slide 25s linier infinite ; }
+.tape-inner span{font-family : "Fredoka" , sans-serif ; padding-right: 24px ;}
 
 @keyframes slide{
     to {transform: translateX(-50%);}
 }
 
-.wrap {max-width: 1040px; margin: 0 auto ; padding: 32px 20px 64 px ;}
+.wrap {max-width: 1040px; margin: 0 auto ; padding: 32px 20px 64px ;}
 .hero{margin-bottom: 28px;}
 .hero h1 {font-family: "Fredoka",sans-serif;font-size: 2.4rem ; margin:  0 0 7px;}
 .subtitle {margin: 0 ;font-size: 1.05rem;}
@@ -68,7 +68,7 @@ body {
     padding: 10px 14px;
     font: inherit ; 
     background: #fff ;
-    border: 2px solod var(--ink);
+    border: 2px solid var(--ink);
     border-radius: var(--radius);
 }
 .pills {display: flex; flex-wrap: wrap; gap:8px;}
