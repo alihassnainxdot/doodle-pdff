@@ -1,15 +1,16 @@
 /* =========================================================================
    doodle-pdf — Minecraft Edition
    =========================================================================
+   100% browser-side PDF crafting table. Your files never touch a server.
    HOW TO READ THIS FILE (top to bottom):
-   1. Tool catalog + real item textures      (lines ~10-80)
-   2. Sound engine (real Minecraft .ogg)     (search "const Sfx")
-   3. Particle engine (block shards/hearts)  (search "const fxCanvas")
-   4. World: clouds, stars, block terrain    (search "function drawTerrain")
-   5. Doodle Slime mascot                   (search "const slimeCanvas")
-   6. Merge tool (already live!)            (search "runners.merge")
-   7. UI: cards, tooltips, hotbar, modal    (search "function renderGrid")
-   8. YOUR TURN: 3 TODOs for you to type!   (bottom of the file)
+   1. Tool catalog + real item textures       (search "const tools")
+   2. Sound engine (real Minecraft .ogg)      (search "const Sfx")
+   3. Particle engine (block shards/hearts)   (search "const fxCanvas")
+   4. World: clouds, stars, block terrain     (search "function drawTerrain")
+   5. Doodle Slime mascot                    (search "const slimeCanvas")
+   6. PDF ENGINE: all 6 tools (pdf-lib+pdf.js)(search "runners.merge")
+   7. UI: cards, tooltips, hotbar, options    (search "function renderGrid")
+   8. Modal, file handling & main loop        (search "function openTool")
    ========================================================================= */
 
 const MC = "assets/mc/";
@@ -30,7 +31,7 @@ const tools = [
   },
   {
     id: "split", name: "Split PDF", cat: "organize", min: 1,
-    desc: "Cut page ranges out of a PDF like shears cutting wool.",
+    desc: "Cut page ranges out like shears (even reorders pages!), or slice into equal parts.",
     accept: ".pdf",
     icon: MC + "items/shears.png",
     rarity: "#55ffff",
@@ -39,7 +40,7 @@ const tools = [
   },
   {
     id: "rotate", name: "Rotate PDF", cat: "organize", min: 1,
-    desc: "Spin every page by 90, 180 or 270 degrees, then save a new PDF.",
+    desc: "Spin all pages or chosen page ranges by 90, 180 or 270 degrees clockwise.",
     accept: ".pdf",
     icon: MC + "items/compass.png",
     rarity: "#ffff55",
@@ -48,7 +49,7 @@ const tools = [
   },
   {
     id: "img2pdf", name: "Images to PDF", cat: "convert", min: 1,
-    desc: "Frame PNG or JPG pictures into pages of a PDF document.",
+    desc: "Frame PNG or JPG pictures into PDF pages — A4, Letter or fit-to-image.",
     accept: "image/png,image/jpeg",
     icon: MC + "items/painting.png",
     rarity: "#ffff55",
@@ -57,7 +58,7 @@ const tools = [
   },
   {
     id: "compress", name: "Compress PDF", cat: "convert", min: 1,
-    desc: "Push a PDF through a piston to shrink its file size.",
+    desc: "Piston-squeeze file size by rebuilding pages as JPEG images at your chosen quality.",
     accept: ".pdf",
     icon: MC + "blocks/piston_side.png",
     rarity: "#55ffff",
@@ -66,7 +67,7 @@ const tools = [
   },
   {
     id: "sign", name: "Draw signature", cat: "edit", min: 1,
-    desc: "Write your signature with a book and quill and stamp it onto a page.",
+    desc: "Draw or type your signature in ink and stamp it onto any pages of a PDF.",
     accept: ".pdf",
     icon: MC + "items/writable_book.png",
     rarity: "#ff55ff",
@@ -99,9 +100,29 @@ const state = {
   files: [],           // File objects added in the modal
   busy: false,         // true while a PDF runner is running
   selectedSlot: 0,     // 0..8 hotbar index
-  rotateAngle: 90,     // used by Rotate (and your TODO #3!)
+  rotateAngle: 90,     // 90 | 180 | 270 clockwise
+  rotatePages: "",     // blank = all pages, or "1-3, 5"
+  splitMode: "range",  // "range" (extract pages) or "size" (N pages per part)
+  splitRange: "",      // e.g. "1-3, 5"
+  splitSize: 2,        // pages per part in "size" mode
+  imgPageSize: "a4",   // "a4" | "letter" | "fit"
+  imgMargin: 24,       // 0 | 24 | 48 (PDF points)
+  compressLevel: "medium", // "light" | "medium" | "max"
+  sign: {
+    text: "",
+    color: "#1d4ed8",  // blue ballpoint ink default
+    pageMode: "last",  // "last" | "first" | "custom"
+    pageSpec: "1",
+    pos: "bottom-right",
+    widthPct: 28
+  },
   xp: Number(loadVal("dpdf_xp", "0")) || 0
 };
+
+// Which tools let you drop multiple files at once
+function toolAllowsMulti(t) {
+  return Boolean(t) && (t.min > 1 || ["img2pdf", "split", "rotate", "compress"].includes(t.id));
+}
 
 // Shorthand element lookup
 const $ = id => document.getElementById(id);
@@ -455,11 +476,11 @@ function buildStars() {
 function buildTape() {
   const entries = [
     ["blocks/grass_side.png", "100% CLIENT-SIDE CRAFTING", false],
-    ["items/chain.png", "MERGE PDFS IS LIVE", true],
-    ["blocks/tnt_side.png", "ZERO UPLOADS, ZERO SERVERS", false],
+    ["items/chain.png", "ALL 6 TOOLS ENCHANTED & LIVE", true],
+    ["blocks/tnt_side.png", "ZERO UPLOADS, WORKS OFFLINE", false],
     ["items/emerald.png", "CLICK XP ORBS FOR LEVELS", true],
-    ["blocks/diamond_ore.png", "PUNCH TREES, MERGE PDFS", false],
-    ["items/golden_apple.png", "SLOTS 7-9 ARE FOR YOU TO CODE!", true]
+    ["blocks/diamond_ore.png", "PUNCH TREES, SIGN PDFS", false],
+    ["items/golden_apple.png", "PRESS 7 FOR GOLDEN APPLE, 8 FOR TNT!", true]
   ];
   const inner = $("tape-inner");
   inner.innerHTML = "";
@@ -594,7 +615,8 @@ const SPLASHES = [
   "Made of blocks & bytes!",
   "Hack Club hyper-chroma!",
   "Creeper? Aww man!",
-  "Type TODO #1-3 for XP!"
+  "All 6 tools enchanted!!",
+  "Now offline-ready!!"
 ];
 let splashIdx = 0;
 const splashBtn = $("splash");
@@ -740,10 +762,11 @@ function drawSlime(t, dt) {
 
 const SLIME_TIPS = [
   "Everything runs in your browser. Your PDFs never touch a server!",
+  "All 6 tools are enchanted! Press 1-6 to open any of them.",
+  "Press 7 to eat a Golden Apple, 8 for TNT, or 9 for Emeralds!",
   "Hover any item to see its Minecraft tooltip + item ID.",
-  "Press 1-6 to open tools, or scroll your mouse wheel over the hotbar!",
+  "Scroll your mouse wheel over the hotbar to cycle slots like Minecraft!",
   "Catch floating green XP orbs for levels (and the levelup.ogg sound)!",
-  "Open js/app.js and find 'YOUR TURN' to write Golden Apple, TNT and Rotate!",
   "Click the yellow splash text to reroll it like Minecraft's title screen!",
   "Try the sun button up top — night mode has a moon and stars."
 ];
@@ -766,8 +789,29 @@ mascotBtn.addEventListener("click", e => {
 });
 
 /* =========================================================================
-   6. MERGE TOOL — REAL PDF LOGIC (already working! Uses pdf-lib)
+   6. PDF ENGINE — ALL 6 TOOLS, 100% CLIENT-SIDE (pdf-lib + pdf.js)
+   - pdf-lib edits PDF structure directly: merging, copying pages, rotating,
+     embedding images and stamping transparent PNG signatures.
+   - pdf.js renders pages to canvas for Compress (JPEG re-encoding shrinks scans).
+   Nothing is uploaded — libraries and worker are served locally from vendor/.
    ========================================================================= */
+function ensurePdfLib() {
+  if (!window.PDFLib) throw new Error("PDF engine (pdf-lib) didn't load. Refresh the page and try again.");
+  return window.PDFLib;
+}
+
+function ensurePdfJs() {
+  if (!window.pdfjsLib) throw new Error("PDF renderer (pdf.js) didn't load. Refresh the page and try again.");
+  // Absolute same-origin URL to our local worker file (loaded on demand via new Worker, never bundled in <script>)
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    new URL("vendor/pdf.worker.min.js", window.location.href).href;
+  return window.pdfjsLib;
+}
+
+function sleep(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
 function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -776,32 +820,393 @@ function downloadBlob(blob, filename) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
 }
 
+// Downloads one or more blobs with a tiny delay between files so browsers don't drop extras
+async function downloadAll(items) {
+  for (let i = 0; i < items.length; i++) {
+    if (i > 0) await sleep(300);
+    downloadBlob(items[i].blob, items[i].name);
+  }
+}
+
+async function openPdfDoc(file) {
+  const { PDFDocument } = ensurePdfLib();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  try {
+    return await PDFDocument.load(bytes);
+  } catch {
+    throw new Error('Could not read "' + file.name + '" — it may be password-protected or damaged.');
+  }
+}
+
+async function savePdfBlob(doc) {
+  const bytes = await doc.save({ useObjectStreams: true });
+  return new Blob([bytes], { type: "application/pdf" });
+}
+
+// Turns "1-3, 5" into 0-based page indices [0, 1, 2, 4] with friendly range errors.
+// Supports backwards ranges too ("3-1" -> pages 3, 2, 1).
+function parsePageSpec(spec, pageCount, label = "Pages") {
+  const text = String(spec || "").trim();
+  if (!text) return [];
+  const out = [];
+  for (const rawToken of text.split(",")) {
+    const token = rawToken.trim();
+    if (!token) continue;
+    let a, b;
+    const rangeMatch = token.match(/^(\d+)\s*-\s*(\d+)$/);
+    const singleMatch = token.match(/^(\d+)$/);
+    if (rangeMatch) {
+      a = Number(rangeMatch[1]);
+      b = Number(rangeMatch[2]);
+    } else if (singleMatch) {
+      a = b = Number(singleMatch[1]);
+    } else {
+      throw new Error(label + ': couldn\'t understand "' + token + '". Use numbers and ranges like "1-3, 5".');
+    }
+    const lo = Math.min(a, b), hi = Math.max(a, b);
+    if (lo < 1 || hi > pageCount) {
+      throw new Error(label + ": page " + (lo < 1 ? lo : hi) + " is out of range (this PDF has " +
+        pageCount + " page" + (pageCount === 1 ? "" : "s") + ").");
+    }
+    const step = a <= b ? 1 : -1;
+    for (let p = a; step > 0 ? p <= b : p >= b; p += step) out.push(p - 1);
+  }
+  return out;
+}
+
+function baseName(file) {
+  return file.name.replace(/\.pdf$/i, "").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "document";
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return Math.round(n) + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / (1024 * 1024)).toFixed(2) + " MB";
+}
+
+function dataUrlToBytes(dataUrl) {
+  const bin = atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
+}
+
+/* ---------- 1) MERGE ---------- */
 runners.merge = async function (files) {
-  if (!window.PDFLib) throw new Error("pdf-lib didn't load. Check your internet and refresh the page.");
-  const { PDFDocument } = window.PDFLib;
+  const { PDFDocument } = ensurePdfLib();
   const out = await PDFDocument.create();
   let totalPages = 0;
 
   for (const f of files) {
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    let src;
-    try {
-      src = await PDFDocument.load(bytes);
-    } catch {
-      throw new Error('Could not read "' + f.name + '" — it may be password-protected or damaged.');
-    }
+    const src = await openPdfDoc(f);
     const pages = await out.copyPages(src, src.getPageIndices());
     pages.forEach(p => out.addPage(p));
     totalPages += pages.length;
   }
 
   if (totalPages === 0) throw new Error("Those PDFs had no pages to merge.");
-  const merged = await out.save();
-  downloadBlob(new Blob([merged], { type: "application/pdf" }), "doodle-merged.pdf");
+  downloadBlob(await savePdfBlob(out), "doodle-merged.pdf");
   return "Merged " + files.length + " PDFs (" + totalPages + " pages) -> doodle-merged.pdf";
+};
+
+/* ---------- 2) SPLIT ---------- */
+runners.split = async function (files) {
+  const { PDFDocument } = ensurePdfLib();
+  const outFiles = [];
+
+  if (state.splitMode === "range") {
+    if (!String(state.splitRange || "").trim()) {
+      throw new Error('Type pages to extract (like "1-3, 5"), or click "Split into parts".');
+    }
+    let extractedTotal = 0;
+    for (const f of files) {
+      const src = await openPdfDoc(f);
+      const indices = Array.from(new Set(parsePageSpec(state.splitRange, src.getPageCount(), "Extract pages")));
+      if (!indices.length) throw new Error("No pages matched that range. Try something like 1-3, 5.");
+      const out = await PDFDocument.create();
+      const pages = await out.copyPages(src, indices);
+      pages.forEach(p => out.addPage(p));
+      extractedTotal += pages.length;
+      const name = files.length === 1 ? "doodle-split-pages.pdf" : baseName(f) + "-pages.pdf";
+      outFiles.push({ blob: await savePdfBlob(out), name });
+    }
+    await downloadAll(outFiles);
+    return "Split " + extractedTotal + " page(s) into " + outFiles.length + " PDF(s): " +
+      outFiles.map(o => o.name).join(", ") +
+      (outFiles.length > 1 ? " (click Allow if your browser asks about multiple downloads)" : "");
+  }
+
+  const per = Number(state.splitSize);
+  if (!Number.isInteger(per) || per < 1) {
+    throw new Error("Pages per part must be a whole number of 1 or more.");
+  }
+  let pagesTotal = 0;
+  for (const f of files) {
+    const src = await openPdfDoc(f);
+    const count = src.getPageCount();
+    if (count < 1) throw new Error('"' + f.name + '" has no pages to split.');
+    pagesTotal += count;
+    let part = 1;
+    for (let start = 0; start < count; start += per) {
+      const indices = [];
+      for (let p = start; p < Math.min(count, start + per); p++) indices.push(p);
+      const out = await PDFDocument.create();
+      const pages = await out.copyPages(src, indices);
+      pages.forEach(p => out.addPage(p));
+      const name = files.length === 1
+        ? "doodle-split-part-" + part + ".pdf"
+        : baseName(f) + "-part-" + part + ".pdf";
+      outFiles.push({ blob: await savePdfBlob(out), name });
+      part++;
+    }
+  }
+  await downloadAll(outFiles);
+  return "Sliced " + pagesTotal + " pages into " + outFiles.length + " PDFs (" + per +
+    " page(s) each). Saved to Downloads!" +
+    (outFiles.length > 1 ? " If your browser asks about multiple downloads, click Allow." : "");
+};
+
+/* ---------- 3) ROTATE ---------- */
+runners.rotate = async function (files) {
+  const { degrees } = ensurePdfLib();
+  const angle = Number(state.rotateAngle);
+  if (![90, 180, 270].includes(angle)) throw new Error("Choose 90, 180 or 270 degrees first.");
+
+  const outFiles = [];
+  let pagesTouched = 0;
+  for (const f of files) {
+    const doc = await openPdfDoc(f);
+    const total = doc.getPageCount();
+    const indices = String(state.rotatePages || "").trim()
+      ? Array.from(new Set(parsePageSpec(state.rotatePages, total, "Pages to rotate")))
+      : doc.getPageIndices();
+    if (!indices.length) throw new Error("No pages matched that page range.");
+
+    const allPages = doc.getPages();
+    for (const idx of indices) {
+      const page = allPages[idx];
+      const current = page.getRotation().angle || 0;
+      // Add relative to the page's current rotation; wrap into 0..270 (pdf-lib wants multiples of 90)
+      const next = (((current + angle) % 360) + 360) % 360;
+      page.setRotation(degrees(next));
+      pagesTouched++;
+    }
+    const name = files.length === 1 ? "doodle-rotated.pdf" : baseName(f) + "-rotated.pdf";
+    outFiles.push({ blob: await savePdfBlob(doc), name });
+  }
+  await downloadAll(outFiles);
+  return "Rotated " + pagesTouched + " page(s) by " + angle + "° -> " + outFiles.map(o => o.name).join(", ");
+};
+
+/* ---------- 4) IMAGES TO PDF ---------- */
+runners.img2pdf = async function (files) {
+  const { PDFDocument, rgb } = ensurePdfLib();
+  const doc = await PDFDocument.create();
+  const m = Number(state.imgMargin) || 0;
+  let count = 0;
+
+  for (const f of files) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const isPng = f.type === "image/png" || /\.png$/i.test(f.name);
+    let img;
+    try {
+      img = isPng ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+    } catch {
+      throw new Error('Could not read image "' + f.name + '" — make sure it is a valid PNG or JPG.');
+    }
+
+    const iw = img.width, ih = img.height;
+    let pw, ph;
+    if (state.imgPageSize === "fit") {
+      pw = iw + m * 2;
+      ph = ih + m * 2;
+    } else {
+      const base = state.imgPageSize === "letter" ? [612, 792] : [595.28, 841.89]; // PDF points
+      const landscape = iw > ih; // auto-orient page to match picture shape
+      pw = landscape ? base[1] : base[0];
+      ph = landscape ? base[0] : base[1];
+    }
+
+    const page = doc.addPage([pw, ph]);
+    page.drawRectangle({ x: 0, y: 0, width: pw, height: ph, color: rgb(1, 1, 1) });
+    const availW = Math.max(1, pw - m * 2);
+    const availH = Math.max(1, ph - m * 2);
+    const scale = Math.min(availW / iw, availH / ih); // aspect-preserving fit
+    const w = iw * scale, h = ih * scale;
+    page.drawImage(img, { x: (pw - w) / 2, y: (ph - h) / 2, width: w, height: h });
+    count++;
+  }
+
+  downloadBlob(await savePdfBlob(doc), "doodle-images.pdf");
+  return "Framed " + count + " image(s) into doodle-images.pdf (" + count + " page" + (count === 1 ? "" : "s") + ")!";
+};
+
+/* ---------- 5) COMPRESS ---------- */
+const COMPRESS_PRESETS = {
+  light:  { dpi: 150, quality: 0.82, hint: "Light: 150 DPI, 82% JPEG quality. Keeps text sharp while shrinking heavy scanned pages." },
+  medium: { dpi: 110, quality: 0.65, hint: "Balanced: 110 DPI, 65% JPEG quality. Best all-round size vs readability." },
+  max:    { dpi: 80,  quality: 0.45, hint: "Max squeeze: 80 DPI, 45% JPEG quality. Smallest file, slightly softer text." }
+};
+
+runners.compress = async function (files) {
+  const { PDFDocument } = ensurePdfLib();
+  const pdfjsLib = ensurePdfJs();
+  const preset = COMPRESS_PRESETS[state.compressLevel] || COMPRESS_PRESETS.medium;
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+  let beforeBytes = 0, afterBytes = 0, pageTotal = 0;
+  const outFiles = [];
+
+  for (let fi = 0; fi < files.length; fi++) {
+    const f = files[fi];
+    beforeBytes += f.size;
+    const raw = new Uint8Array(await f.arrayBuffer());
+    // pdf.js moves its input buffer into a Web Worker, so hand it a copy (.slice())
+    const task = pdfjsLib.getDocument({ data: raw.slice() });
+    let pdf;
+    try {
+      pdf = await task.promise;
+    } catch {
+      throw new Error('Could not render "' + f.name + '" — it may be password-protected or damaged.');
+    }
+
+    const out = await PDFDocument.create();
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const page = await pdf.getPage(p);
+      const vpPoints = page.getViewport({ scale: 1 });            // page size in PDF points
+      const vpRender = page.getViewport({ scale: preset.dpi / 72 }); // render size in pixels
+      canvas.width = Math.max(1, Math.round(vpRender.width));
+      canvas.height = Math.max(1, Math.round(vpRender.height));
+      ctx.fillStyle = "#ffffff"; // JPEG has no alpha — paint white paper first!
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vpRender }).promise;
+      setStatus("Squeezing " + (files.length > 1 ? "PDF " + (fi + 1) + "/" + files.length + " · " : "") +
+        "page " + p + "/" + pdf.numPages + "...", "working");
+
+      const jpg = await out.embedJpg(dataUrlToBytes(canvas.toDataURL("image/jpeg", preset.quality)));
+      const outPage = out.addPage([vpPoints.width, vpPoints.height]);
+      outPage.drawImage(jpg, { x: 0, y: 0, width: vpPoints.width, height: vpPoints.height });
+      pageTotal++;
+      page.cleanup();
+    }
+    await pdf.destroy();
+
+    const blob = await savePdfBlob(out);
+    afterBytes += blob.size;
+    const name = files.length === 1 ? "doodle-compressed.pdf" : baseName(f) + "-compressed.pdf";
+    outFiles.push({ blob, name });
+  }
+
+  await downloadAll(outFiles);
+  const diffPct = beforeBytes > 0 ? Math.round((1 - afterBytes / beforeBytes) * 100) : 0;
+  const sizeText = fmtBytes(beforeBytes) + " -> " + fmtBytes(afterBytes) +
+    (diffPct >= 0 ? " (" + diffPct + "% smaller)" : " (" + Math.abs(diffPct) + "% larger — this PDF was already tiny)");
+  return "Compressed " + files.length + " PDF(s), " + pageTotal + " pages: " + sizeText +
+    ". Note: pages are now images (text no longer selectable).";
+};
+
+/* ---------- 6) DRAW SIGNATURE ---------- */
+let sigSavedDataUrl = null; // remembers pad drawing if you close & reopen the modal
+let sigTypedOnly = true;    // tracks whether pad holds only typed text (safe to recolor)
+
+function drawTypedSignature(pad, text, color) {
+  const ctx = pad.getContext("2d");
+  ctx.clearRect(0, 0, pad.width, pad.height);
+  if (!text || !text.trim()) return;
+  let fontSize = 96;
+  const family = 'Georgia, "Times New Roman", serif';
+  ctx.font = "italic 700 " + fontSize + "px " + family;
+  const measured = ctx.measureText(text.trim()).width;
+  const maxW = pad.width * 0.88;
+  if (measured > maxW) fontSize = Math.max(22, fontSize * (maxW / measured));
+  ctx.font = "italic 700 " + fontSize + "px " + family;
+  ctx.fillStyle = color;
+  ctx.textBaseline = "middle";
+  ctx.fillText(text.trim(), pad.width * 0.06, pad.height * 0.52);
+}
+
+// Crops the transparent canvas tightly around the ink so margins don't shrink the stamp
+function cropSignaturePad(pad) {
+  const W = pad.width, H = pad.height;
+  const data = pad.getContext("2d").getImageData(0, 0, W, H).data;
+  let minX = W, minY = H, maxX = -1, maxY = -1;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (data[(y * W + x) * 4 + 3] > 12) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return null;
+  const padPx = 6;
+  minX = Math.max(0, minX - padPx);
+  minY = Math.max(0, minY - padPx);
+  maxX = Math.min(W - 1, maxX + padPx);
+  maxY = Math.min(H - 1, maxY + padPx);
+  const w = maxX - minX + 1, h = maxY - minY + 1;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  c.getContext("2d").drawImage(pad, minX, minY, w, h, 0, 0, w, h);
+  return { canvas: c, w, h };
+}
+
+runners.sign = async function (files) {
+  ensurePdfLib();
+  const pad = $("sig-pad");
+  if (!pad) throw new Error("Open the signature pad, draw or type your signature, and run again.");
+  const cropped = cropSignaturePad(pad);
+  if (!cropped) throw new Error("Your signature pad is empty! Draw with your mouse or type your name above first.");
+
+  const pngBytes = dataUrlToBytes(cropped.canvas.toDataURL("image/png"));
+  const outFiles = [];
+  let stampedTotal = 0;
+
+  for (const f of files) {
+    const doc = await openPdfDoc(f);
+    const sigImg = await doc.embedPng(pngBytes);
+    const total = doc.getPageCount();
+    let indices;
+    if (state.sign.pageMode === "first") {
+      indices = [0];
+    } else if (state.sign.pageMode === "last") {
+      indices = [total - 1];
+    } else {
+      indices = Array.from(new Set(parsePageSpec(state.sign.pageSpec, total, "Sign pages")));
+      if (!indices.length) throw new Error('Type which page(s) to sign, like "1" or "1, 3".');
+    }
+
+    for (const idx of indices) {
+      const page = doc.getPage(idx);
+      const { width: pw, height: ph } = page.getSize();
+      const drawW = pw * (state.sign.widthPct / 100);
+      const drawH = drawW * (cropped.h / cropped.w);
+      const m = Math.min(pw, ph) * 0.045; // page margin in points (PDF y=0 is the bottom!)
+      let x = pw - drawW - m, y = m;
+      switch (state.sign.pos) {
+        case "bottom-left":   x = m; y = m; break;
+        case "bottom-center": x = (pw - drawW) / 2; y = m; break;
+        case "top-left":      x = m; y = ph - drawH - m; break;
+        case "top-right":     x = pw - drawW - m; y = ph - drawH - m; break;
+        case "center":        x = (pw - drawW) / 2; y = (ph - drawH) / 2; break;
+        default:              x = pw - drawW - m; y = m;
+      }
+      page.drawImage(sigImg, { x, y, width: drawW, height: drawH });
+      stampedTotal++;
+    }
+
+    const name = files.length === 1 ? "doodle-signed.pdf" : baseName(f) + "-signed.pdf";
+    outFiles.push({ blob: await savePdfBlob(doc), name });
+  }
+
+  await downloadAll(outFiles);
+  return "Stamped your signature on " + stampedTotal + " page(s) -> " + outFiles.map(o => o.name).join(", ");
 };
 
 /* =========================================================================
@@ -1018,32 +1423,45 @@ $("hotbar").addEventListener("wheel", e => {
   activateHotbarSlot(next, false);
 }, { passive: false });
 
-/* ---------- Bonus hotbar items (slots 7, 8, 9) ----------
-   Slot 9 (Emerald) is a WORKING EXAMPLE so you can see how these functions look.
-   Slots 7 (Golden Apple) and 8 (TNT) call YOUR functions at the bottom of this file!
-   Once you write eatGoldenApple / tntExplode and save, they start working instantly!
-*/
+/* ---------- Bonus hotbar items (slots 7, 8, 9 — keys 7, 8, 9) ---------- */
 function useBonusItem(index, x, y) {
-  if (index === 0) {
-    if (typeof eatGoldenApple === "function") {
-      eatGoldenApple(x, y);
-    } else {
-      Sfx.play("pop", 0.35);
-      slimeSay("Golden Apple has no recipe yet! Open js/app.js and write TODO #1.");
-    }
-  } else if (index === 1) {
-    if (typeof tntExplode === "function") {
-      tntExplode(x, y);
-    } else {
-      Sfx.play("click", 0.4);
-      slimeSay("TNT needs a fuse! Write TODO #2 (tntExplode) in js/app.js to blow stuff up.");
-    }
-  } else {
-    tossEmerald(x, y);
-  }
+  if (index === 0) eatGoldenApple(x, y);
+  else if (index === 1) tntExplode(x, y);
+  else tossEmerald(x, y);
 }
 
-// EXAMPLE (written for you): Slot 9 Emerald — read this to see how your TODOs can work!
+// Slot 7 — Golden Apple: crunches, burps, hearts + gold sparks, +15 XP
+function eatGoldenApple(x, y) {
+  Sfx.play("eat", 0.6);
+  Sfx.play("eat", 0.6, 260);
+  Sfx.play("burp", 0.6, 650);
+  burstHearts(x, y, 10);
+  burstChroma(x, y, ["#ffd166", "#fff35c"], 24, 5);
+  addXp(15);
+  jumpSlime(-4.5);
+  slime.happyUntil = performance.now() + 1200;
+  const lines = [
+    "Golden apple devoured! Absorption hearts activated.",
+    "Crunch... burp! Notch-tier snack, +15 XP.",
+    "That was a notch apple! Regenerating dignity..."
+  ];
+  slimeSay(lines[Math.floor(Math.random() * lines.length)]);
+}
+
+// Slot 8 — TNT: boom sound, screen shake, fire sparks + real dirt/stone block shards
+function tntExplode(x, y) {
+  Sfx.play("explode", 0.65);
+  document.body.classList.add("shake");
+  setTimeout(() => document.body.classList.remove("shake"), 400);
+  burstChroma(x, y, ["#ff5500", "#ffb700", "#3a3a3a"], 50, 11);
+  burstBlock(x, y, "dirt", 28);
+  burstBlock(x, y, "stone", 18);
+  addXp(5);
+  jumpSlime(-8);
+  slimeSay("MY EARS!! Why would you press 8?!");
+}
+
+// Slot 9 — Emerald: villager-style bling and +10 XP
 function tossEmerald(x, y) {
   Sfx.play("orb", 0.55);
   Sfx.play("pop", 0.4, 70);
@@ -1076,6 +1494,11 @@ document.addEventListener("keydown", e => {
   }
   if (e.key === "Escape") {
     hideTooltip();
+    // If modal is closed and you're typing in search, Esc unfocuses search so 1-9 work again
+    if (modal.hidden && typing && document.activeElement) {
+      document.activeElement.blur();
+      return;
+    }
     closeModal();
     return;
   }
@@ -1093,34 +1516,300 @@ function setStatus(msg, kind = "") {
   statusEl.className = kind;
 }
 
+// Small DOM builders for the tool option panels
+function optEl(tag, cls, text) {
+  const el = document.createElement(tag);
+  if (cls) el.className = cls;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+function optGroup(title) {
+  const g = optEl("div", "opt-group");
+  if (title) g.appendChild(optEl("p", "opt-label", title));
+  return g;
+}
+function optHint(text) { return optEl("p", "opt-hint", text); }
+
+function optBtnRow(options, currentValue, onPick) {
+  const row = optEl("div", "opt-row");
+  for (const opt of options) {
+    const b = optEl("button", "mc-btn" + (opt.value === currentValue ? " active" : ""), opt.label);
+    b.type = "button";
+    b.onclick = () => {
+      Sfx.play("click", 0.5);
+      onPick(opt.value);
+    };
+    row.appendChild(b);
+  }
+  return row;
+}
+
+function optField(value, placeholder, onInput, type = "text") {
+  const input = optEl("input", "mc-field");
+  input.type = type;
+  input.value = value;
+  input.placeholder = placeholder || "";
+  input.addEventListener("input", () => onInput(input.value));
+  return input;
+}
+
 function renderOptionsForTool(t) {
   optionsEl.innerHTML = "";
-  if (t.id === "rotate") {
-    // Already wired up for your TODO #3! Sets state.rotateAngle = 90 / 180 / 270.
-    const label = document.createElement("p");
-    label.className = "opt-label";
-    label.textContent = "Rotate all pages clockwise by:";
+  if (!t) return;
 
-    const row = document.createElement("div");
-    row.className = "opt-row";
-    for (const angle of [90, 180, 270]) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "mc-btn" + (state.rotateAngle === angle ? " active" : "");
-      b.textContent = angle + " deg";
-      b.onclick = () => {
-        state.rotateAngle = angle;
-        Sfx.play("click", 0.5);
-        renderOptionsForTool(t);
-      };
-      row.appendChild(b);
-    }
-    optionsEl.append(label, row);
+  if (t.id === "merge") {
+    const g = optGroup("Merge order = file list order above");
+    g.appendChild(optHint("Use the ↑ ↓ arrows next to each PDF to set which comes first. Every page from PDF 1 comes first, then PDF 2, and so on."));
+    optionsEl.appendChild(g);
   }
+
+  if (t.id === "rotate") {
+    const g1 = optGroup("Rotate clockwise by:");
+    g1.appendChild(optBtnRow(
+      [{ label: "90 deg", value: 90 }, { label: "180 deg", value: 180 }, { label: "270 deg", value: 270 }],
+      state.rotateAngle,
+      v => { state.rotateAngle = v; renderOptionsForTool(t); }
+    ));
+    const g2 = optGroup("Which pages? (blank = all pages)");
+    g2.appendChild(optField(state.rotatePages, "All pages — or type e.g. 1-3, 6", v => { state.rotatePages = v; }));
+    g2.appendChild(optHint('Example: "1-3, 6" rotates only pages 1, 2, 3 and 6. Angle adds to each page\'s current rotation (so already-sideways pages keep spinning instead of resetting).'));
+    optionsEl.append(g1, g2);
+  }
+
+  if (t.id === "split") {
+    const g1 = optGroup("Split mode:");
+    g1.appendChild(optBtnRow(
+      [{ label: "Extract pages", value: "range" }, { label: "Split into parts", value: "size" }],
+      state.splitMode,
+      v => { state.splitMode = v; renderOptionsForTool(t); }
+    ));
+    optionsEl.appendChild(g1);
+
+    if (state.splitMode === "range") {
+      const g2 = optGroup("Pages to extract:");
+      g2.appendChild(optField(state.splitRange, "e.g. 1-3, 5", v => { state.splitRange = v; }));
+      g2.appendChild(optHint('Pulls just those pages into a new PDF in the exact order you type them — "4,1-2" even reorders pages! With multiple PDFs, each gets its own output file.'));
+      optionsEl.appendChild(g2);
+    } else {
+      const g2 = optGroup("Pages per output file:");
+      g2.appendChild(optField(state.splitSize, "2", v => { state.splitSize = v === "" ? "" : Number(v); }, "number"));
+      g2.appendChild(optHint("Saves separate PDFs of N pages each (10 pages with 3 per part -> 4 files of 3, 3, 3 and 1 pages). If your browser asks to allow multiple downloads, click Allow."));
+      optionsEl.appendChild(g2);
+    }
+  }
+
+  if (t.id === "img2pdf") {
+    const g1 = optGroup("Page size (auto-landscape for wide pictures):");
+    g1.appendChild(optBtnRow(
+      [{ label: "A4", value: "a4" }, { label: "US Letter", value: "letter" }, { label: "Fit to image", value: "fit" }],
+      state.imgPageSize,
+      v => { state.imgPageSize = v; renderOptionsForTool(t); }
+    ));
+    const g2 = optGroup("Margin around picture:");
+    g2.appendChild(optBtnRow(
+      [{ label: "None", value: 0 }, { label: "Normal", value: 24 }, { label: "Wide", value: 48 }],
+      state.imgMargin,
+      v => { state.imgMargin = v; renderOptionsForTool(t); }
+    ));
+    g2.appendChild(optHint("All your images pack into ONE PDF in list order — use ↑ ↓ above to reorder pages. Pictures are centered and never stretched or cropped."));
+    optionsEl.append(g1, g2);
+  }
+
+  if (t.id === "compress") {
+    const preset = COMPRESS_PRESETS[state.compressLevel] || COMPRESS_PRESETS.medium;
+    const g = optGroup("Compression level:");
+    g.appendChild(optBtnRow(
+      [{ label: "Light", value: "light" }, { label: "Balanced", value: "medium" }, { label: "Max squeeze", value: "max" }],
+      state.compressLevel,
+      v => { state.compressLevel = v; renderOptionsForTool(t); }
+    ));
+    g.appendChild(optHint(preset.hint));
+    g.appendChild(optHint("Honest trade-off: Compress rebuilds pages as JPEG pictures so scanned PDFs shrink massively. Pages become images (text no longer selectable)."));
+    optionsEl.appendChild(g);
+  }
+
+  if (t.id === "sign") renderSignOptions();
 }
+
+// Signature studio: persistent transparent canvas + ink colors + page/position/size controls
+function renderSignOptions() {
+  const gPad = optGroup("Draw or type your signature:");
+  const pad = optEl("canvas", "sig-pad");
+  pad.id = "sig-pad";
+  pad.width = 640;
+  pad.height = 200;
+  const ctx = pad.getContext("2d", { willReadFrequently: true });
+
+  if (state.sign.text.trim()) {
+    drawTypedSignature(pad, state.sign.text, state.sign.color);
+  } else if (sigSavedDataUrl) {
+    const img = new Image();
+    img.onload = () => ctx.drawImage(img, 0, 0);
+    img.src = sigSavedDataUrl;
+  }
+
+  let drawing = false, lx = 0, ly = 0;
+  const posOf = e => {
+    const r = pad.getBoundingClientRect();
+    return [(e.clientX - r.left) * (pad.width / r.width), (e.clientY - r.top) * (pad.height / r.height)];
+  };
+  pad.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    e.stopPropagation();
+    try { pad.setPointerCapture(e.pointerId); } catch {}
+    drawing = true;
+    sigTypedOnly = false;
+    [lx, ly] = posOf(e);
+    ctx.fillStyle = state.sign.color;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  pad.addEventListener("pointermove", e => {
+    if (!drawing) return;
+    e.preventDefault();
+    const [x, y] = posOf(e);
+    ctx.strokeStyle = state.sign.color;
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    lx = x; ly = y;
+  });
+  const endDraw = e => {
+    if (!drawing) return;
+    drawing = false;
+    sigSavedDataUrl = pad.toDataURL("image/png");
+    try { pad.releasePointerCapture(e.pointerId); } catch {}
+  };
+  pad.addEventListener("pointerup", endDraw);
+  pad.addEventListener("pointercancel", endDraw);
+
+  const textRow = optEl("div", "opt-row");
+  textRow.style.marginTop = "10px";
+  const nameInput = optField(state.sign.text, "Or type your name here...", () => {});
+  nameInput.style.flex = "1 1 200px";
+  nameInput.addEventListener("input", () => {
+    state.sign.text = nameInput.value;
+    sigTypedOnly = true;
+    sigSavedDataUrl = null;
+    drawTypedSignature(pad, state.sign.text, state.sign.color);
+  });
+  const clearBtn = optEl("button", "mc-btn", "Clear");
+  clearBtn.type = "button";
+  clearBtn.onclick = () => {
+    state.sign.text = "";
+    nameInput.value = "";
+    sigTypedOnly = true;
+    sigSavedDataUrl = null;
+    ctx.clearRect(0, 0, pad.width, pad.height);
+    Sfx.play("dig", 0.45);
+  };
+  textRow.append(nameInput, clearBtn);
+
+  const colors = [
+    { label: "Blue ink", value: "#1d4ed8" },
+    { label: "Black ink", value: "#151515" },
+    { label: "Red ink", value: "#b91c1c" }
+  ];
+  const colorRow = optEl("div", "opt-row");
+  colorRow.style.marginTop = "8px";
+  for (const c of colors) {
+    const b = optEl("button", "mc-btn" + (state.sign.color === c.value ? " active" : ""));
+    b.type = "button";
+    const sw = document.createElement("i");
+    sw.style.background = c.value;
+    b.append(sw, document.createTextNode(c.label));
+    b.onclick = () => {
+      state.sign.color = c.value;
+      colorRow.querySelectorAll(".mc-btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      if (state.sign.text.trim() && sigTypedOnly) {
+        drawTypedSignature(pad, state.sign.text, state.sign.color);
+      }
+      Sfx.play("click", 0.45);
+    };
+    colorRow.appendChild(b);
+  }
+
+  gPad.append(pad, textRow, colorRow);
+  gPad.appendChild(optHint("Draw with mouse/finger or type a name above. Stamped onto your PDF with a transparent background so the paper shows through!"));
+
+  // Page target group — toggled in place so drawing on the pad is never wiped
+  const gPage = optGroup("Which page(s)?");
+  const customRow = optEl("div", "opt-row");
+  customRow.style.marginTop = "8px";
+  customRow.style.display = state.sign.pageMode === "custom" ? "flex" : "none";
+  const pageInput = optField(state.sign.pageSpec, "e.g. 1 or 1, 3-4", v => { state.sign.pageSpec = v; });
+  customRow.appendChild(pageInput);
+  const pageModes = [
+    { label: "Last page", value: "last" },
+    { label: "First page", value: "first" },
+    { label: "Specific pages", value: "custom" }
+  ];
+  const modeBtns = optBtnRow(pageModes, state.sign.pageMode, v => {
+    state.sign.pageMode = v;
+    const idx = pageModes.findIndex(o => o.value === v);
+    modeBtns.querySelectorAll(".mc-btn").forEach((el, i) => el.classList.toggle("active", i === idx));
+    customRow.style.display = v === "custom" ? "flex" : "none";
+    if (v === "custom") pageInput.focus();
+  });
+  gPage.append(modeBtns, customRow);
+
+  // Position group
+  const gPos = optGroup("Stamp position on page:");
+  const posOpts = [
+    { label: "Bottom right", value: "bottom-right" },
+    { label: "Bottom left", value: "bottom-left" },
+    { label: "Bottom center", value: "bottom-center" },
+    { label: "Top right", value: "top-right" },
+    { label: "Top left", value: "top-left" },
+    { label: "Center", value: "center" }
+  ];
+  const posBtns = optBtnRow(posOpts, state.sign.pos, v => {
+    state.sign.pos = v;
+    const idx = posOpts.findIndex(o => o.value === v);
+    posBtns.querySelectorAll(".mc-btn").forEach((el, i) => el.classList.toggle("active", i === idx));
+  });
+  gPos.appendChild(posBtns);
+
+  // Size slider
+  const gSize = optGroup("Signature size: " + state.sign.widthPct + "% of page width");
+  const sizeLabel = gSize.querySelector(".opt-label");
+  const sizeRow = optEl("div", "opt-row");
+  const range = optEl("input", "mc-range");
+  range.type = "range";
+  range.min = "12";
+  range.max = "55";
+  range.step = "1";
+  range.value = String(state.sign.widthPct);
+  range.addEventListener("input", () => {
+    state.sign.widthPct = Number(range.value);
+    sizeLabel.textContent = "Signature size: " + state.sign.widthPct + "% of page width";
+  });
+  sizeRow.appendChild(range);
+  gSize.appendChild(sizeRow);
+
+  optionsEl.append(gPad, gPage, gPos, gSize);
+}
+
+const DZ_SUBS = {
+  merge: "PDF files only | minimum 2 files | ↑ ↓ arrows set merge order",
+  split: "PDF file(s) | choose page ranges or part size below",
+  rotate: "PDF file(s) | choose angle and optional page range below",
+  img2pdf: "PNG / JPG images | packs many images into one PDF",
+  compress: "PDF file(s) | choose compression level below",
+  sign: "PDF file | draw or type your signature below"
+};
 
 function openTool(t, fromHotbar = false) {
   hideTooltip();
+  const oldPad = $("sig-pad");
+  if (oldPad) sigSavedDataUrl = oldPad.toDataURL("image/png");
+
   state.current = t;
   state.files = [];
   state.selectedSlot = tools.indexOf(t);
@@ -1131,25 +1820,18 @@ function openTool(t, fromHotbar = false) {
   $("modal-desc").textContent = t.desc;
   $("dz-icon").src = t.icon;
   fileInput.accept = t.accept;
-  fileInput.multiple = t.min > 1 || t.id === "img2pdf";
+  fileInput.multiple = toolAllowsMulti(t);
   fileInput.value = "";
 
-  const dzSub = $("dz-sub");
-  if (runners[t.id]) {
-    if (t.id === "merge") {
-      dzSub.textContent = "PDF files only | minimum 2 files | click arrows below to reorder pages";
-      setStatus("READY! Add at least 2 PDFs and press Run tool.", "ok");
-    } else {
-      dzSub.textContent = "PDF file | stays 100% on your device";
-      setStatus("READY! Pick your file and press Run tool.", "ok");
-    }
+  $("dz-sub").textContent = DZ_SUBS[t.id] || "Stays 100% on your device — 0 uploads";
+  if (t.id === "merge") {
+    setStatus("READY [Enchanted]! Add at least 2 PDFs and press Run tool.", "ok");
+  } else if (t.id === "sign") {
+    setStatus("READY [Enchanted]! Add a PDF and draw or type your signature below.", "ok");
+  } else if (t.id === "img2pdf") {
+    setStatus("READY [Enchanted]! Add PNG/JPG images and press Run tool.", "ok");
   } else {
-    dzSub.textContent = (t.id === "img2pdf" ? "PNG or JPG images" : "PDF files") + " | never uploaded to any server";
-    if (t.id === "rotate") {
-      setStatus("Still crafting... Want to make it live yourself? Write TODO #3 in js/app.js!", "warn");
-    } else {
-      setStatus("Still crafting this tool's PDF engine. Merge PDFs (slot 1) is live right now!", "warn");
-    }
+    setStatus("READY [Enchanted]! Pick your file(s) and press Run tool.", "ok");
   }
 
   renderOptionsForTool(t);
@@ -1160,9 +1842,12 @@ function openTool(t, fromHotbar = false) {
 
 function closeModal() {
   if (modal.hidden) return;
+  const pad = $("sig-pad");
+  if (pad) sigSavedDataUrl = pad.toDataURL("image/png");
   modal.hidden = true;
   state.current = null;
-  renderGrid(); // refresh READY badges in case you just wrote a runner!
+  optionsEl.innerHTML = "";
+  renderGrid();
   Sfx.play("click", 0.4);
 }
 
@@ -1191,7 +1876,7 @@ function addFiles(fileListLike) {
   const ok = incoming.filter(f => isAccepted(f, t.accept));
   const skipped = incoming.length - ok.length;
 
-  const multi = t.min > 1 || t.id === "img2pdf";
+  const multi = toolAllowsMulti(t);
   if (multi) {
     for (const f of ok) {
       // Avoid adding the exact same file twice (same name + size + timestamp)
@@ -1215,7 +1900,7 @@ function addFiles(fileListLike) {
 function renderFiles() {
   fileList.innerHTML = "";
   const t = state.current;
-  const multi = t && (t.min > 1 || t.id === "img2pdf");
+  const multi = toolAllowsMulti(t);
 
   state.files.forEach((f, i) => {
     const li = document.createElement("li");
@@ -1246,7 +1931,7 @@ function renderFiles() {
       up.type = "button";
       up.className = "mc-btn f-btn";
       up.textContent = "↑";
-      up.title = "Move earlier (merge order)";
+      up.title = "Move earlier in list";
       up.disabled = i === 0 || state.busy;
       up.onclick = () => {
         [state.files[i - 1], state.files[i]] = [state.files[i], state.files[i - 1]];
@@ -1258,7 +1943,7 @@ function renderFiles() {
       down.type = "button";
       down.className = "mc-btn f-btn";
       down.textContent = "↓";
-      down.title = "Move later (merge order)";
+      down.title = "Move later in list";
       down.disabled = i === state.files.length - 1 || state.busy;
       down.onclick = () => {
         [state.files[i + 1], state.files[i]] = [state.files[i], state.files[i + 1]];
@@ -1314,22 +1999,21 @@ function celebrate() {
   slime.happyUntil = performance.now() + 2200;
 }
 
-// Run button — checks runners[t.id] LIVE every click
+// Run button — calls the real PDF runner for the open tool
 runBtn.onclick = async () => {
   const t = state.current;
   if (!t || state.busy || state.files.length < t.min) return;
 
   const runner = runners[t.id];
   if (!runner) {
-    Sfx.play("click", 0.5);
-    setStatus("Still crafting! Merge PDFs (press 1) is live — or build this tool yourself via the TODOs in js/app.js.", "warn");
-    slimeSay(t.id === "rotate" ? "You can code Rotate yourself! See TODO #3 in js/app.js." : "That recipe is still cooking! Try Merge PDFs (press 1).");
+    Sfx.play("anvil", 0.45);
+    setStatus("Error: this tool's PDF engine didn't load. Refresh the page.", "err");
     return;
   }
 
   state.busy = true;
   renderFiles();
-  setStatus("Crafting... crunching bytes in your browser (0 uploads).", "working");
+  setStatus("Crafting " + t.name + "... crunching bytes locally (0 uploads).", "working");
   Sfx.play("click", 0.5);
 
   try {
@@ -1426,108 +2110,7 @@ setTimeout(() => {
 }, 900);
 
 setTimeout(() => {
-  flashHotbarLabel("Merge PDFs is enchanted & ready — press 1!");
-  slimeSay("Yo! I use real Minecraft .ogg sounds now. Press 1 for Merge, or pet me!");
+  flashHotbarLabel("All 6 tools enchanted & ready — press 1-6!");
+  slimeSay("Yo! All 6 PDF tools are enchanted & live. Press 1-6 for tools, 7 for snacks, 8 for BOOM!");
 }, 2000);
 
-
-/* =========================================================================
-   ========================================================================
-   =======================  YOUR TURN, BRO!  ===============================
-   ========================================================================
-   Write these 3 pieces YOURSELF in VS Code. Do NOT paste — TYPE them line by
-   line so Hackatime counts them 1x and you actually learn how they work!
-
-   HOW THE MARKERS WORK:
-   The instruction boxes like this one are COMMENTS (ignored by JavaScript).
-   The empty lines between "// >>>>> YOUR TODO ..." and "// <<<<< END ..." are
-   REAL CODE SPACE — NOT commented out! Type your code right in that space.
-
-   GOLDEN RULES:
-   - Keep VS Code opened on the doodle-pdff folder so Hackatime logs to doodle-pdf.
-   - Press Ctrl+S often to save (Live Server / refresh will update the site).
-   - If you get an error, open browser DevTools (F12 -> Console) and read it!
-   - Commit in GitHub Desktop after EACH thing you finish!
-     e.g. "add golden apple effect", "add tnt explosion", "wire up rotate pdf".
-
-   REFERENCE EXAMPLE (scroll up to see "function tossEmerald(x, y)"):
-   It shows you how to use our helper functions:
-     - play sounds:      Sfx.play("orb", 0.55);   (or with delay: Sfx.play("burp", 0.6, 650);)
-     - spawn particles:  burstChroma(x, y, ["#33d6a6", "#ffffff"], 20, 6);
-                         burstHearts(x, y, 8);
-                         burstBlock(x, y, "grass_side", 20);
-     - give XP:          addXp(15);
-     - make slime talk:  slimeSay("Your message here!");
-   ========================================================================= */
-
-
-/* =========================================================================
-   TODO #1 — GOLDEN APPLE (Hotbar slot 7 / key 7)
-   Write a function called:  eatGoldenApple(x, y)
-   What it should do when someone presses 7 or clicks the Golden Apple:
-     1. Play eating sounds and a burp (3rd argument of Sfx.play = delay in ms):
-          Sfx.play("eat", 0.6);
-          Sfx.play("eat", 0.6, 260);
-          Sfx.play("burp", 0.6, 650);
-     2. Burst hearts and gold particles:
-          burstHearts(x, y, 10);
-          burstChroma(x, y, ["#ffd166", "#fff35c"], 24, 5);
-     3. Give 15 XP:   addXp(15);
-     4. Make slime talk:   slimeSay("your funny message here");
-   ========================================================================= */
-// >>>>> YOUR TODO #1 CODE BELOW (type in the empty space under this line) >>>>>
-
-
-
-// <<<<< END OF TODO #1 <<<<<
-
-
-/* =========================================================================
-   TODO #2 — TNT EXPLOSION (Hotbar slot 8 / key 8)
-   Write a function called:  tntExplode(x, y)
-   What it should do:
-     1. Play boom:   Sfx.play("explode", 0.65);
-     2. Shake screen (we already wrote .shake in css/style.css):
-          document.body.classList.add("shake");
-          setTimeout(() => document.body.classList.remove("shake"), 400);
-     3. Three bursts (fire + smoke, plus real dirt & stone block shards!):
-          burstChroma(x, y, ["#ff5500", "#ffb700", "#3a3a3a"], 50, 11);
-          burstBlock(x, y, "dirt", 28);
-          burstBlock(x, y, "stone", 18);
-     4. Give 5 XP and make Doodle Slime yell something dramatic!
-   ========================================================================= */
-// >>>>> YOUR TODO #2 CODE BELOW (type in the empty space under this line) >>>>>
-
-
-
-// <<<<< END OF TODO #2 <<<<<
-
-
-/* =========================================================================
-   TODO #3 — ROTATE PDF (makes Rotate PDF flip from CRAFTING -> READY!)
-   The UI is ALREADY DONE for you:
-     - User picks 1 PDF -> arrives in "files" (an Array of File objects -> files[0])
-     - User clicks 90 / 180 / 270 deg -> saved in state.rotateAngle (a number!)
-     - Once runners.rotate exists, our site AUTOMATICALLY:
-         * flips Rotate's card badge to READY [Enchanted] with purple glint
-         * calls your function with "files" when they press "Run tool"
-         * shows whatever string you "return" in green in #status!
-
-   Follow these 4 steps INSIDE runners.rotate:
-     STEP A: const bytes = new Uint8Array(await files[0].arrayBuffer());
-             const doc = await PDFDocument.load(bytes);
-     STEP B: loop "for (const page of doc.getPages())" and call:
-             page.setRotation(degrees(page.getRotation().angle + state.rotateAngle));
-             (Note: pdf-lib's degrees() only accepts multiples of 90!)
-     STEP C: const outBytes = await doc.save();
-             downloadBlob(new Blob([outBytes], { type: "application/pdf" }), "doodle-rotated.pdf");
-     STEP D: return "Rotated " + doc.getPageCount() + " pages by " + state.rotateAngle + " deg!";
-   ========================================================================= */
-// >>>>> YOUR TODO #3 CODE BELOW (type in the empty space under this line) >>>>>
-
-
-
-// <<<<< END OF TODO #3 <<<<<
-
-// Runs once on page load AFTER your TODO #3 above, so Rotate shows READY immediately!
-renderGrid();

@@ -6,8 +6,9 @@
   <title>doodle-pdf | Minecraft Edition</title>
   <link rel="icon" type="image/png" href="assets/mc/items/chain.png">
   <link rel="stylesheet" href="css/style.css">
-  <!-- pdf-lib runs 100% in your browser: it merges and edits PDFs without any server -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js" defer></script>
+  <!-- All PDF libraries are vendored locally so everything works offline with 0 uploads -->
+  <script src="vendor/pdf-lib.min.js" defer></script>
+  <script src="vendor/pdf.min.js" defer></script>
   <script src="js/app.js" defer></script>
 </head>
 <body data-sky="day">
@@ -55,7 +56,7 @@
       <p class="subtitle">Punch trees, craft PDFs. Zero uploads, everything runs in your browser.</p>
       <div class="local-note">
         <span class="note-dot"></span>
-        <span>Merge PDFs is enchanted &amp; live. Type the TODOs in js/app.js to craft the rest!</span>
+        <span>All 6 tools are enchanted &amp; live. Files never leave your device — even offline!</span>
       </div>
     </section>
 
