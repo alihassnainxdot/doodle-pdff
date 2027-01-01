@@ -1,115 +1,58 @@
-# doodle-pdf — Minecraft Edition
+# doodle-pdf
 
-A Minecraft-authentic PDF crafting table that runs **100% in your browser**. Merge, split, rotate, convert images, compress, and sign PDFs using real Minecraft Java Edition 1.20.4 textures, GUI nine-slice sprites, and `.ogg` sound effects — with **zero file uploads**.
+A cozy, 100% client-side Minecraft-themed PDF toolkit. No uploads, no servers, no accounts ? your files stay in your browser.
 
-**Live demo:** https://alihassnainxdot.github.io/doodle-pdff/
+**Live:** https://alihassnainxdot.github.io/doodle-pdff/
 
-![doodle-pdf Minecraft Edition](screenshot.png)
+## Tools (62 total ? all working, 100% local)
 
----
+### Core 6 (hotbar 1?6)
+| Tool | What it does | Output |
+|---|---|---|
+| **Merge PDFs** | Combine 2+ PDFs in chosen order. | PDF |
+| **Split PDF** | Extract a page range or split every page. | PDF / ZIP |
+| **Images to PDF** | Build a PDF from PNG/JPG/WEBP images. | PDF |
+| **PDF to Images** | Render each page as a PNG/JPG at chosen quality/scale. | PNG/JPG/ZIP |
+| **Rotate Pages** | Rotate all or selected pages by 90/180/270. | PDF |
+| **PDF to Text** | Extract selectable text per page (reports scanned/image-only pages honestly). | TXT |
 
-## The 6 PDF tools (all live, all local)
+### More Features (+56 tools)
+Open with the **More Features** button (or the banner under the grid). Tools are grouped by category and run in the same modal with real downloads.
 
-| Hotbar key | Item sprite | Tool | What it actually does | Output |
-|---|---|---|---|---|
-| **1** | Chain (Epic) | **Merge PDFs** | Combines 2+ PDFs into one in your chosen order (`↑ ↓` buttons reorder files) | `doodle-merged.pdf` |
-| **2** | Shears | **Split PDF** | Two modes: **Extract pages** (`"1-3, 5"`, even supports reordering like `"4,1-2"` and reverse ranges like `"3-1"`) or **Split into parts** (N pages per file) | `doodle-split-pages.pdf` or `doodle-split-part-1.pdf`, ... |
-| **3** | Compass | **Rotate PDF** | Rotates all pages or specific page ranges clockwise by **90 / 180 / 270°** relative to each page's current rotation | `doodle-rotated.pdf` |
-| **4** | Painting | **Images to PDF** | Packs PNG and JPG images into one PDF. Page size **A4 / US Letter / Fit to image** (auto-landscape for wide images), margins **None / Normal / Wide**, aspect-preserving fit on white paper | `doodle-images.pdf` |
-| **5** | Piston | **Compress PDF** | Renders pages with **PDF.js** at your chosen quality (**Light** 150 DPI / **Balanced** 110 DPI / **Max squeeze** 80 DPI) and rebuilds the PDF with compressed JPEG pages via **pdf-lib**. Shows before → after size and % saved | `doodle-compressed.pdf` |
-| **6** | Writable Book | **Draw signature** | Built-in signature pad: draw with mouse/touch/pen **or** type your name. Choose ink color (blue/black/red), target pages (**last / first / custom range**), stamp position (6 presets incl. center), and size slider. Stamps a cropped **transparent-background PNG** so the paper shows through | `doodle-signed.pdf` |
+- **Organize (11):** Extract Pages, Delete Pages, Reverse Pages, Interleave PDFs, Booklet Maker, N-up Sheet Grid, Uniform Page Size, Crop Margins, Add Page Margins, Duplicate Pages, Insert Blank Pages.
+- **Convert (10):** PDF to PNG, PDF to JPG, PDF to WebP, PDF to Text (.txt), Markdown to PDF, Text to PDF, CSV Table to PDF, Convert & Resize Images, PDF to Tall Strip, Contact Sheet PDF.
+- **Edit & Annotate (10):** Text Watermark, Logo Watermark, Page Numbers, Header & Footer, Bates Numbering, Rubber Stamp, Draw on PDF, Redact Keywords, Overlay PDF, Visual PDF Diff.
+- **Forms & Meta (9):** Edit Metadata, Strip Metadata, Inspect PDF (report + .txt), Flatten Forms, Fill Form Fields, Add Form Fields, Extract Attachments, Attach Files to PDF, Remove Restrictions.
+- **Paper Craft (8):** Lined Paper, Graph Paper, Dot Grid Paper, Music Staff Paper, Isometric Paper, Calendar Maker, Planner / To-Do, Label Sheet PDF.
+- **Puzzle & Fun (8):** Word Search, Sudoku PDF, Maze PDF, Bingo Cards, Flashcards PDF, Certificate Maker, Pixel Art Mosaic (uses local block textures), Math Worksheet.
 
-> **Honest notes:**
-> - **Compress PDF** turns pages into JPEG images to shrink scanned/image-heavy PDFs dramatically. The trade-off is that text in the output is no longer selectable or searchable. Tiny vector-only PDFs may not get smaller — the app tells you honestly if that happens.
-> - When a tool outputs multiple files (like Split into parts), your browser may ask permission to **download multiple files** — click **Allow**.
+**Honest notes:** rasterizing tools (image export, drawn stamps/watermarks, redact, visual diff, mosaic) produce visual output that is not selectable/searchable where pages are flattened. Remove Restrictions unlocks RC4 owner/permission PDFs that open without a password; it does not crack open-passwords or AES encryption. PDF-to-Text depends on selectable text in the source.
 
----
-
-## Minecraft controls & things to play with
-
-- **`1` – `6`** — Open that PDF tool (also updates the hotbar selection frame)
-- **`7`** — **Golden Apple**: real eating sounds + burp, hearts and gold particles, slime jump, **+15 XP**
-- **`8`** — **TNT**: explosion sound, 0.4s screen shake, fire/smoke sparks, real dirt & stone block-break shards, **+5 XP**
-- **`9`** — **Emerald**: orb pop, emerald sparks, **+10 XP**
-- **`/`** — Focus search box to filter tools (number keys don't trigger hotbar while typing)
-- **`Esc`** — Close open tool window (or unfocus the search box so number keys work again)
-- **Mouse wheel over hotbar** — Cycle selected slot like vanilla Minecraft
-- **Hover cards** — Vanilla-style item tooltips (rarity colors, enchantment line, lore, item ID)
-- **Pet the slime** (bottom-left mascot) — Jump animation, `^ ^` happy eyes, hearts, squeaks, +XP, and rotating tips
-- **Sun / moon button (top-right)** — Cycle sky between **day → sunset → night** (moon, stars, and sky colors change; terrain re-renders)
-- **Sound button (top-right)** — Mute/unmute all Minecraft `.ogg` sounds (saved in `localStorage`)
-- **Yellow splash text** — Click to reroll with Minecraft's sinusoidal pulse
-- **Floating green XP orbs** — Click them for +XP; leveling up every 50 XP plays `levelup.ogg`. XP persists in `localStorage`.
-
----
-
-## Privacy & offline support
-
-- All PDF libraries (**pdf-lib 1.17.1**, **PDF.js 3.11.174**, and its Web Worker) are **vendored locally in `vendor/`** — no CDN scripts, no analytics, no server endpoints.
-- Your PDFs and images are read with `File.arrayBuffer()` in JavaScript and never leave your computer.
-- Over HTTP(S) (Live Server or GitHub Pages), PDF.js runs page rendering inside a **real same-origin Web Worker**, so compression keeps the UI responsive.
-
----
+## Controls
+- **Mouse/touch:** click a card, drop/select files, adjust options, Run.
+- **Keyboard:** `1`?`6` open core tools, `7` Golden Apple (+15 XP), `8` TNT (+5 XP + shake/particles), `9` Emerald (+10 XP), `Esc` closes modals, `/` focuses chest search when chest is open.
+- **More Features:** header button or banner opens Creative Inventory (search + category tabs). A chest card opens the normal tool modal with a Back to Features button.
 
 ## Run locally
-
-Because PDF.js uses a Web Worker, serve the folder over HTTP instead of double-clicking `index.html` via `file://`:
-
-**Option A — VS Code Live Server (what I use):**
-1. Open this folder (`doodle-pdff`) in VS Code.
-2. Install the **Live Server** extension (Ritwick Dey).
-3. Right-click `index.html` → **Open with Live Server** (opens `http://127.0.0.1:5500`).
-
-**Option B — Python:**
 ```bash
+# from the repo root
 python -m http.server 8000
 # open http://localhost:8000
 ```
 
-**Option C — Node:**
-```bash
-npx serve .
-```
+## Privacy / offline
+- All processing happens in your browser (JavaScript + local vendored libs).
+- No file uploads, no analytics, no external runtime requests (fonts/libs/assets are local).
+- PDF.js worker is loaded from the same origin (`vendor/pdf.worker.min.js`).
 
----
+## Credits
+- **pdf-lib** (MIT) ? PDF creation/editing. Vendored in `vendor/pdf-lib.min.js`.
+- **PDF.js** (Apache-2.0) ? PDF rendering/text extraction. Vendored in `vendor/pdf.min.js` and `vendor/pdf.worker.min.js`.
+- **Minecraft-inspired UI** ? original CSS/DOM (no Mojang textures/audio). This is a fan-made tribute; not affiliated with or endorsed by Mojang/Microsoft. Minecraft is a trademark of Mojang Synergies AB.
+- **Font:** Silkscreen (OFL) by Jason Kottke, vendored locally.
 
-## Project structure
+## AI disclosure
+Built with AI assistance (coding agent) for Hack Club PHANTOM (#10609). The implementation, tool behavior, and limitations are reviewed and documented honestly.
 
-```
-doodle-pdff/
-├── index.html              # Page skeleton, modal, hotbar HUD, canvas layers
-├── css/
-│   └── style.css           # 9-slice border-image textures, fonts, sky themes, HUD scale
-├── js/
-│   └── app.js              # Sound engine, particles, world/slime canvases, 6 PDF runners, UI
-├── assets/mc/
-│   ├── gui/                # button.png, window.png, slot.png, hotbar.png, xp bars, toast, glint...
-│   ├── items/              # chain, shears, compass, painting, writable_book, golden_apple...
-│   ├── blocks/             # grass, dirt, stone, ores, logs, leaves, TNT, piston, crafting table
-│   ├── env/                # sun.png, moon_full.png, clouds.png
-│   ├── font/               # MinecraftTen-VGORe.woff, Silkscreen (regular + bold)
-│   └── sounds/             # 14 real Minecraft .ogg sound effects
-├── vendor/                 # pdf-lib.min.js, pdf.min.js, pdf.worker.min.js (local, offline-ready)
-└── .wakatime-project       # Maps Hackatime heartbeats to the linked project name
-```
-
-### How the Minecraft look works
-- **Nine-slice `border-image`** with exact slice sizes from Minecraft's `.mcmeta` files (`button.png` slice 3, `window.png` slice 4, `slot.png`/`text_field.png` slice 1) — corners never stretch.
-- **Exact vanilla hotbar geometry** at 3× scale: `hotbar.png` (182×22 → 546×66), slot `i` at `(3 + i*20)*3` px, selection frame at `-3 + i*60` px — taken straight from vanilla `Gui.java` coordinates.
-- **Real enchanted glint** using `enchanted_glint.png` masked to each item sprite (`mask-image` + `mix-blend-mode: screen`).
-- **Block-break particles** are 4×4 sub-crops of the real 16×16 block textures, with gravity and ground bounce.
-- Vanilla text colors and drop shadows (`#e0e0e0` on `#3f3f3f` shadow, `#ffffa0` hover yellow, `#80ff20` XP level green).
-
----
-
-## Credits & licenses
-
-- **Minecraft textures, GUI sprites, item/block sprites, clouds/sun/moon, and sound effects:** © **Mojang AB / Microsoft**. Extracted from the Minecraft Java Edition **1.20.4** client asset index (via the `InventivetalentDev/minecraft-assets` mirror). Used **non-commercially as a fan tribute**. This project is **not affiliated with, endorsed by, or sponsored by Mojang or Microsoft**.
-- **Silkscreen font** (`Silkscreen-Regular.ttf`, `Silkscreen-Bold.ttf`): by **Jason Kottke**, released under the **SIL Open Font License 1.1**.
-- **Minecraft Ten webfont** (`MinecraftTen-VGORe.woff`): community Minecraft-style font (via cdnfonts), used here non-commercially for fan-tribute styling.
-- **pdf-lib 1.17.1:** MIT License — © Andrew Dillon and contributors.
-- **PDF.js 3.11.174:** Apache License 2.0 — Mozilla Foundation.
-
-## Author & disclosure
-
-Built by **Ali Hassnain Maher** ([`@alihassnainxdot`](https://github.com/alihassnainxdot)) for Hack Club Phantom. This repo is a fresh Minecraft-themed rebuild of my earlier `doodle-pdf` project idea. AI assistance (OpenCode) was used for parts of the UI, asset pipeline, and PDF tool code; everything was tested end-to-end in a browser.
+## License
+Project code is released under the MIT license (see `LICENSE` if present). Third-party assets/libs retain their own licenses.

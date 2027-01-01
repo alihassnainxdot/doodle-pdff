@@ -1619,7 +1619,7 @@ function renderOptControl(t, s, o, target) {
   }
   if (s.type === "custom") {
     const box = optEl("div", "opt-custom");
-    if (typeof s.render === "function") s.render(box, o, t);
+    if (typeof s.render === "function") s.render(box, o, t, pdfApi);
     if (s.hint) box.appendChild(optHint(s.hint));
     target.appendChild(box);
     return;
@@ -2151,6 +2151,7 @@ const pdfApi = {
   showReport,
   openTool,
   openChest: () => openChest(),
+  getFiles: () => state.files.slice(),
   zipFiles: window.DOODLE_EXTRA && window.DOODLE_EXTRA.zipFiles ? window.DOODLE_EXTRA.zipFiles : null,
   // Resolve a page spec: blank = every page (0-based indices)
   resolvePages(spec, pageCount) {
